@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Proof Grimoire — Dungeon 1: Propositional Logic</title>
+    <link rel="stylesheet" href="core/css/core.css">
+    <link rel="stylesheet" href="dungeon1/css/dungeon1.css">
+    <link rel="stylesheet" href="dungeon2/css/dungeon2.css">
+</head>
+<body class="dungeon-1">
+    <div class="dungeon-switcher" id="dungeonSwitcher"></div>
+
+    <div class="top-hud">
+        <div class="left-hud-column">
+            <div class="level-dots"></div>
+        </div>
+
+        <div class="right-hud-column">
+            <div class="level-header" id="levelHeader"></div>
+            <div class="spell-bar locked" id="spellsBar">
+                <button type="button" class="spell-bar-toggle" id="spellBarToggle" onclick="Controller.toggleSpellDrawer()" aria-expanded="false">
+                    <span class="spell-bar-label">🪄 SPELLS</span>
+                    <span class="spell-armed-indicator hidden" id="spellArmedIndicator"></span>
+                    <span class="spell-drawer-chevron" id="spellDrawerChevron">▾</span>
+                </button>
+                <div class="spell-slots" id="spellSlots"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="main-stage">
+        <aside class="potion-book" id="grimoireSidebar">
+            <div class="book-header">
+                <div class="sidebar-tab-menu" role="tablist" aria-label="Sidebar View">
+                    <button type="button" class="sidebar-tab-btn hidden" id="tabGrimoireBtn" onclick="View.switchSidebarTab('grimoire')" title="Grimoire (Potions)">📖</button>
+                    <button type="button" class="sidebar-tab-btn hidden" id="tabCodexBtn" onclick="View.switchSidebarTab('codex')" title="Field Guide">📜</button>
+                </div>
+                <span class="book-title" id="sidebarHeaderTitle"></span>
+            </div>
+            <div class="potion-slots" id="potionSlots"></div>
+            <div class="codex-scroll hidden" id="codexSlots"></div>
+        </aside>
+
+        <div class="game-container" id="gameContainer"></div>
+    </div>
+
+    <div class="brewing-bar">
+        <span class="brewing-bar-label">⚗️ CAULDRON</span>
+        <div class="potion-brew-area" id="potionOverlay"></div>
+    </div>
+
+    <!-- Core Shared Engine -->
+    <script src="core/js/core-data.js"></script>
+    <script src="core/js/core-model.js"></script>
+    <script src="core/js/core-view.js"></script>
+    <script src="core/js/core-controller.js"></script>
+
+    <!-- Layer 1: Propositional Logic -->
+    <script src="dungeon1/js/data1.js"></script>
+    <script src="dungeon1/js/model1.js"></script>
+    <script src="dungeon1/js/view1.js"></script>
+    <script src="dungeon1/js/controller1.js"></script>
+
+    <!-- Layer 2: Types & Terms (uncomment once dungeon2 files exist) -->
+
+    <script src="dungeon2/js/data2.js"></script>
+    <script src="dungeon2/js/model2.js"></script>
+    <script src="dungeon2/js/view2.js"></script>
+    <script src="dungeon2/js/controller2.js"></script>
+
+
+    <script>
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => Controller.init());
+        } else {
+            Controller.init();
+        }
+    </script>
+</body>
+</html>

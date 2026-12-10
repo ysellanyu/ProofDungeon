@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Proof Grimoire — Dungeon 1: Propositional Logic</title>
+    <link rel="stylesheet" href="../core/css/core.css">
+    <link rel="stylesheet" href="css/dungeon1.css">
+</head>
+<body>
+    <div class="dungeon-switcher">
+        <span class="dungeon-badge">Dungeon 1: Propositional</span>
+        <a class="dungeon-link" href="../dungeon2/index.html">Dungeon 2: Types &amp; Terms →</a>
+    </div>
+
+    <div class="top-hud">
+        <div class="left-hud-column">
+            <div class="level-dots"></div>
+        </div>
+
+        <div class="right-hud-column">
+            <div class="level-header" id="levelHeader"></div>
+            <div class="spell-bar locked" id="spellsBar">
+                <button type="button" class="spell-bar-toggle" id="spellBarToggle" onclick="Controller.toggleSpellDrawer()" aria-expanded="false">
+                    <span class="spell-bar-label">🪄 SPELLS</span>
+                    <span class="spell-armed-indicator hidden" id="spellArmedIndicator"></span>
+                    <span class="spell-drawer-chevron" id="spellDrawerChevron">▾</span>
+                </button>
+                <div class="spell-slots" id="spellSlots"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="main-stage">
+        <aside class="potion-book" id="grimoireSidebar">
+            <div class="book-header">
+                <div class="sidebar-tab-menu" role="tablist" aria-label="Sidebar View">
+                    <button type="button" class="sidebar-tab-btn hidden" id="tabGrimoireBtn" onclick="View.switchSidebarTab('grimoire')" title="Grimoire (Potions)">📖</button>
+                    <button type="button" class="sidebar-tab-btn hidden" id="tabCodexBtn" onclick="View.switchSidebarTab('codex')" title="Field Guide">📜</button>
+                </div>
+                <span class="book-title" id="sidebarHeaderTitle"></span>
+            </div>
+            <div class="potion-slots" id="potionSlots"></div>
+            <div class="codex-scroll hidden" id="codexSlots"></div>
+        </aside>
+
+        <div class="game-container" id="gameContainer"></div>
+    </div>
+
+    <div class="brewing-bar">
+        <span class="brewing-bar-label">⚗️ CAULDRON</span>
+        <div class="potion-brew-area" id="potionOverlay"></div>
+    </div>
+
+    <!-- Core Shared Engine -->
+    <script src="../core/js/core-data.js"></script>
+    <script src="../core/js/core-model.js"></script>
+    <script src="../core/js/core-view.js"></script>
+    <script src="../core/js/core-controller.js"></script>
+
+    <!-- Dungeon 1: Propositional Logic -->
+    <script src="js/data1.js"></script>
+    <script src="js/model1.js"></script>
+    <script src="js/view1.js"></script>
+    <script src="js/controller1.js"></script>
+</body>
+</html>

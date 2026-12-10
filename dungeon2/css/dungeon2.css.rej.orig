@@ -1,0 +1,219 @@
+@@ -472,59 +467,49 @@
+     padding: 2px 6px 3px;
+ }
+ 
+-/* Concrete Dungeon 2 potion entries (no ? wildcard prefix) & diamond True/False styling */
+-.mini-layout .mini-premises {
+-    display: flex;
+-    flex-wrap: wrap;
++/* Dungeon 2 typed-term potion entries (inherits core.css .mini-box & .truth-const styling) */
++.d2-potion-term {
++    display: inline-flex;
++    align-items: center;
++    gap: 2px;
++    font-weight: 700;
++    color: var(--text-prop);
++}
++
++.d2-potion-colon {
++    margin: 0;
++    color: var(--text-secondary);
++    font-weight: 800;
++}
++
++.d2-potion-type {
++    color: var(--accent-amber);
++    font-weight: 700;
++}
++
++.potion-card .d2-potion-colon,
++.potion-card .d2-potion-type {
++    color: var(--text-ink);
++}
++
++.mini-box.d2-potion-box {
++    display: inline-flex;
+     align-items: center;
+     justify-content: center;
+-    gap: 3px 5px;
+-    max-width: 100%;
+-}
+-
+-.mini-layout .d2-potion-term {
+-    display: inline-flex;
+-    align-items: center;
+-    gap: 2px;
+-    font-weight: 700;
+-    color: #ecf0f1;
+-}
+-
+-.mini-layout .d2-potion-colon {
+-    margin: 0;
+-    color: #cbd5e1;
+-    font-weight: 800;
+-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+-}
+-
+-.mini-layout .mini-box.d2-potion-box {
+-    display: inline-flex;
+-    align-items: center;
+-    justify-content: center;
+-    width: auto;
+-    min-width: 18px;
+-    height: auto;
+-    min-height: 20px;
+     padding: 1px 5px;
+-    font-size: 11px;
+-    line-height: 1.1;
+-}
+-
+-.mini-layout .mini-box.truth-const {
+-    display: inline-flex;
+-    align-items: center;
+-    justify-content: center;
+-    width: 44px;
+-    min-width: 44px;
+-    height: 38px;
+-    padding: 0;
+-    font-size: 10.5px;
++    line-height: 1.15;
++}
++
++.mini-box.d2-potion-box.is-conclusion {
++    background: rgba(var(--accent-success-deep-rgb), 0.65);
++    border-color: var(--accent-success-bright);
++    color: var(--accent-success-bright);
+ }
+ 
+ /* Expanded Function Application Card (Reformulate: f : A → B  ⇄  f [ ? : A ] : B) */
+ .term-octagon-wrap.is-expanded-fn {
+     max-width: none;
+-    background: linear-gradient(135deg, #a29bfe 0%, #ffeaa7 100%);
++    background: linear-gradient(135deg, var(--accent-arcane) 0%, var(--accent-amber) 100%);
+ }
+ 
+ .term-octagon-wrap.is-expanded-fn .term-value-body {
+@@ -594,113 +579,38 @@
+     align-items: center;
+     justify-content: center;
+     font-size: 0.78rem;
+-    color: rgba(236, 240, 241, 0.35);
++    color: rgba(var(--mini-subpill-tint-rgb), 0.35);
+ }
+ 
+ .term-octagon-wrap.reformulate-target {
+     cursor: pointer;
+-    box-shadow: 0 0 0 2px rgba(255, 234, 167, 0.7);
++    box-shadow: 0 0 0 2px rgba(var(--accent-amber-rgb), 0.7);
+ }
+ 
+ .term-type-bar.reformulate-peel-target {
+     cursor: pointer;
+-    color: #fff !important;
+-    background: rgba(116, 185, 255, 0.36) !important;
+-    box-shadow: inset 0 0 0 1px rgba(116, 185, 255, 0.85);
++    color: var(--text-bright) !important;
++    background: rgba(var(--accent-info-rgb), 0.36) !important;
++    box-shadow: inset 0 0 0 1px rgba(var(--accent-info-rgb), 0.85);
+     transition: background 0.14s ease, box-shadow 0.14s ease;
+ }
+ 
+ .term-type-bar.reformulate-peel-target:hover {
+-    background: rgba(116, 185, 255, 0.56) !important;
+-    box-shadow: inset 0 0 0 1.5px #ffeaa7;
++    background: rgba(var(--accent-info-rgb), 0.56) !important;
++    box-shadow: inset 0 0 0 1.5px var(--accent-amber);
+ }
+ 
+ .fn-arg-slot.reformulate-fold-target {
+     cursor: pointer;
+-    background: linear-gradient(135deg, #55efc4 0%, #74b9ff 100%);
+-    filter: drop-shadow(0 0 6px rgba(85, 239, 196, 0.65));
++    background: linear-gradient(135deg, var(--accent-success-bright) 0%, var(--accent-info) 100%);
++    filter: drop-shadow(0 0 6px rgba(var(--accent-success-bright-rgb), 0.65));
+ }
+ 
+ .fn-arg-slot.reformulate-fold-target:hover {
+     transform: scale(1.06);
+-    filter: drop-shadow(0 0 10px rgba(85, 239, 196, 0.95));
++    filter: drop-shadow(0 0 10px rgba(var(--accent-success-bright-rgb), 0.95));
+ }
+ 
+ .term-value-body.reformulate-body-fold-target {
+     cursor: pointer;
+ }
+-
+-.term-type-bar.reformulate-peel-target {
+-    cursor: pointer;
+-    color: #fff !important;
+-    background: rgba(116, 185, 255, 0.36) !important;
+-    box-shadow: inset 0 0 0 1px rgba(116, 185, 255, 0.85);
+-    transition: background 0.14s ease, box-shadow 0.14s ease;
+-}
+-
+-.term-type-bar.reformulate-peel-target:hover {
+-    background: rgba(116, 185, 255, 0.56) !important;
+-    box-shadow: inset 0 0 0 1.5px #ffeaa7;
+-}
+-
+-.fn-arg-slot.reformulate-fold-target {
+-    cursor: pointer;
+-    background: linear-gradient(135deg, #55efc4 0%, #74b9ff 100%);
+-    filter: drop-shadow(0 0 6px rgba(85, 239, 196, 0.65));
+-}
+-
+-.fn-arg-slot.reformulate-fold-target:hover {
+-    transform: scale(1.06);
+-    filter: drop-shadow(0 0 10px rgba(85, 239, 196, 0.95));
+-}
+-
+-.term-value-body.reformulate-body-fold-target {
+-    cursor: pointer;
+-}
+-
+-/* Compact Dungeon 2 Potion Cards inside the Grimoire sidebar */
+-#potionSlots .mini-layout {
+-    gap: 3px;
+-    padding: 4px 4px;
+-}
+-
+-#potionSlots .mini-layout .mini-premises {
+-    display: flex;
+-    flex-wrap: wrap;
+-    align-items: center;
+-    justify-content: center;
+-    gap: 2px 4px;
+-    max-width: 100%;
+-}
+-
+-#potionSlots .mini-layout .mini-line {
+-    margin: 1px 0;
+-}
+-
+-#potionSlots .mini-layout .d2-potion-term {
+-    gap: 1px;
+-    font-size: 10px;
+-    line-height: 1.1;
+-    max-width: 100%;
+-}
+-
+-#potionSlots .mini-layout .d2-potion-colon {
+-    margin: 0;
+-    font-size: 10px;
+-}
+-
+-#potionSlots .mini-layout .mini-box.d2-potion-box {
+-    min-width: 14px;
+-    min-height: 15px;
+-    padding: 0 3px;
+-    font-size: 10px;
+-    line-height: 1.1;
+-    border-radius: 3px;
+-}
+-
+-#potionSlots .mini-layout .mini-box.truth-const {
+-    width: 34px;
+-    min-width: 34px;
+-    height: 28px;
+-    font-size: 9px;
+-}

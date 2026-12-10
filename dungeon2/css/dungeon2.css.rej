@@ -1,0 +1,117 @@
+@@ -589,106 +590,38 @@
+     align-items: center;
+     justify-content: center;
+     font-size: 0.78rem;
+-    color: rgba(236, 240, 241, 0.35);
++    color: rgba(var(--mini-subpill-tint-rgb), 0.35);
+ }
+ 
+ .term-octagon-wrap.reformulate-target {
+     cursor: pointer;
+-    box-shadow: 0 0 0 2px rgba(255, 234, 167, 0.7);
++    box-shadow: 0 0 0 2px rgba(var(--accent-amber-rgb), 0.7);
+ }
+ 
+ .term-type-bar.reformulate-peel-target {
+     cursor: pointer;
+-    color: #fff !important;
+-    background: rgba(116, 185, 255, 0.36) !important;
+-    box-shadow: inset 0 0 0 1px rgba(116, 185, 255, 0.85);
++    color: var(--text-bright) !important;
++    background: rgba(var(--accent-info-rgb), 0.36) !important;
++    box-shadow: inset 0 0 0 1px rgba(var(--accent-info-rgb), 0.85);
+     transition: background 0.14s ease, box-shadow 0.14s ease;
+ }
+ 
+ .term-type-bar.reformulate-peel-target:hover {
+-    background: rgba(116, 185, 255, 0.56) !important;
+-    box-shadow: inset 0 0 0 1.5px #ffeaa7;
++    background: rgba(var(--accent-info-rgb), 0.56) !important;
++    box-shadow: inset 0 0 0 1.5px var(--accent-amber);
+ }
+ 
+ .fn-arg-slot.reformulate-fold-target {
+     cursor: pointer;
+-    background: linear-gradient(135deg, #55efc4 0%, #74b9ff 100%);
+-    filter: drop-shadow(0 0 6px rgba(85, 239, 196, 0.65));
++    background: linear-gradient(135deg, var(--accent-success-bright) 0%, var(--accent-info) 100%);
++    filter: drop-shadow(0 0 6px rgba(var(--accent-success-bright-rgb), 0.65));
+ }
+ 
+ .fn-arg-slot.reformulate-fold-target:hover {
+     transform: scale(1.06);
+-    filter: drop-shadow(0 0 10px rgba(85, 239, 196, 0.95));
++    filter: drop-shadow(0 0 10px rgba(var(--accent-success-bright-rgb), 0.95));
+ }
+ 
+ .term-value-body.reformulate-body-fold-target {
+     cursor: pointer;
+ }
+-
+-.term-type-bar.reformulate-peel-target {
+-    cursor: pointer;
+-    color: #fff !important;
+-    background: rgba(116, 185, 255, 0.36) !important;
+-    box-shadow: inset 0 0 0 1px rgba(116, 185, 255, 0.85);
+-    transition: background 0.14s ease, box-shadow 0.14s ease;
+-}
+-
+-.term-type-bar.reformulate-peel-target:hover {
+-    background: rgba(116, 185, 255, 0.56) !important;
+-    box-shadow: inset 0 0 0 1.5px #ffeaa7;
+-}
+-
+-.fn-arg-slot.reformulate-fold-target {
+-    cursor: pointer;
+-    background: linear-gradient(135deg, #55efc4 0%, #74b9ff 100%);
+-    filter: drop-shadow(0 0 6px rgba(85, 239, 196, 0.65));
+-}
+-
+-.fn-arg-slot.reformulate-fold-target:hover {
+-    transform: scale(1.06);
+-    filter: drop-shadow(0 0 10px rgba(85, 239, 196, 0.95));
+-}
+-
+-.term-value-body.reformulate-body-fold-target {
+-    cursor: pointer;
+-}
+-
+-/* Compact Dungeon 2 Potion Cards inside the Grimoire sidebar */
+-#potionSlots .mini-layout {
+-    gap: 3px;
+-    padding: 4px 4px;
+-}
+-
+-#potionSlots .mini-layout .mini-premises {
+-    display: flex;
+-    flex-wrap: wrap;
+-    align-items: center;
+-    justify-content: center;
+-    gap: 2px 4px;
+-    max-width: 100%;
+-}
+-
+-#potionSlots .mini-layout .mini-line {
+-    margin: 1px 0;
+-}
+-
+-#potionSlots .mini-layout .d2-potion-term {
+-    gap: 1px;
+-    font-size: 10px;
+-    line-height: 1.1;
+-    max-width: 100%;
+-}
+-
+-#potionSlots .mini-layout .d2-potion-colon {
+-    margin: 0;
+-    font-size: 10px;
+-}
+-
+-#potionSlots .mini-layout .mini-box.d2-potion-box {
+-    min-width: 14px;
+-    min-height: 15px;
+-    padding: 0 3px;
+-    font-size: 10px;
+-    line-height: 1.1;
+-    border-radius: 3px;
+-}

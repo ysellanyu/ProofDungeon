@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Proof Grimoire — Dungeon 2: Dependent Types</title>
+    <link rel="stylesheet" href="../core/css/core.css">
+    <link rel="stylesheet" href="css/dungeon2.css">
+</head>
+<body>
+    <div class="dungeon-switcher">
+        <a class="dungeon-link" href="../dungeon1/index.html">← Dungeon 1: Propositional</a>
+        <span class="dungeon-badge">Dungeon 2: Types &amp; Terms</span>
+    </div>
+
+    <div class="top-hud">
+        <div class="left-hud-column">
+            <div class="level-section-header" id="levelSectionHeader"></div>
+            <div class="level-dots" id="levelDots"></div>
+        </div>
+
+        <div class="right-hud-column">
+            <div class="level-header" id="levelHeader"></div>
+            <div class="spell-bar" id="spellsBar">
+                <button type="button" class="spell-bar-toggle" onclick="Controller.toggleSpellDrawer()">
+                    <span class="spell-bar-label">🪄 SPELLS</span>
+                    <span class="spell-armed-indicator hidden" id="spellArmedIndicator"></span>
+                    <span class="spell-drawer-chevron">▾</span>
+                </button>
+                <div class="spell-slots" id="spellSlots"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="main-stage">
+        <aside class="potion-book" id="grimoireSidebar">
+            <div class="book-header">
+                <span class="book-icon">📖</span>
+                <span class="book-title">GRIMOIRE</span>
+            </div>
+            <div class="potion-slots" id="potionSlots"></div>
+        </aside>
+
+        <div class="game-container" id="gameContainer"></div>
+    </div>
+
+    <div class="brewing-bar">
+        <span class="brewing-bar-label">⚗️ CAULDRON</span>
+        <div class="potion-brew-area" id="potionOverlay"></div>
+    </div>
+
+    <!-- Core Shared Engine -->
+    <script src="../core/js/core-data.js"></script>
+    <script src="../core/js/core-model.js"></script>
+    <script src="../core/js/core-view.js"></script>
+    <script src="../core/js/core-controller.js"></script>
+
+    <!-- Dungeon 2: Dependent Types -->
+    <script src="js/data2.js"></script>
+    <script src="js/model2.js"></script>
+    <script src="js/view2.js"></script>
+    <script src="js/controller2.js"></script>
+</body>
+</html>

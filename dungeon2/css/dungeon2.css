@@ -1,0 +1,627 @@
+/* Dungeon 2: Dependent Types — Typed Terms, Octagonal Cards, Types Row & Type Goals
+ * All shared-container rules are scoped to #gameContainer.dungeon-2 so Dungeon 1 is never affected.
+ * Palette tokens are inherited from core.css (:root) for uniform presentation across dungeons.
+ */
+
+.dungeon-switcher {
+    width: 974px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    margin-bottom: -6px;
+}
+
+.dungeon-link {
+    color: var(--accent-arcane-light);
+    text-decoration: none;
+    font-size: 0.82rem;
+    padding: 4px 10px;
+    border: 1px solid rgba(var(--accent-arcane-mid-rgb), 0.35);
+    border-radius: 6px;
+    background: rgba(var(--accent-arcane-mid-rgb), 0.08);
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.dungeon-link:hover {
+    background: rgba(var(--accent-arcane-mid-rgb), 0.2);
+    border-color: var(--accent-arcane-light);
+}
+
+.dungeon-badge {
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--accent-amber);
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: rgba(var(--accent-amber-rgb), 0.12);
+    border: 1px solid rgba(var(--accent-amber-rgb), 0.35);
+}
+
+/* Keep the left workspace stacked above the right door column in Dungeon 2 */
+#gameContainer.dungeon-2 .desktop-space {
+    position: relative;
+    z-index: 3;
+}
+
+#gameContainer.dungeon-2 .column.right {
+    position: relative;
+    z-index: 2;
+}
+
+/* Chamfered Term Box (on workspace floor and inside Lexicon / Types bars) */
+.term-octagon-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+    flex: 0 0 auto;
+    min-width: 44px;
+    width: fit-content;
+    max-width: 156px;
+    padding: 1.5px;
+    background: linear-gradient(135deg, var(--accent-info) 0%, var(--accent-arcane) 100%);
+    clip-path: polygon(
+        7px 0%,
+        calc(100% - 7px) 0%,
+        100% 7px,
+        100% calc(100% - 7px),
+        calc(100% - 7px) 100%,
+        7px 100%,
+        0% calc(100% - 7px),
+        0% 7px
+    );
+    cursor: grab;
+    user-select: none;
+    -webkit-user-drag: element;
+    pointer-events: auto;
+    filter: drop-shadow(0 3px 8px rgba(var(--shadow-rgb), 0.42));
+    transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.term-octagon-wrap.desktop-term {
+    position: absolute;
+    min-width: 46px;
+}
+
+.term-octagon-wrap.lexicon-term-card {
+    min-width: 40px;
+    max-width: 118px;
+}
+
+/* Hovering never shrinks a card; it unlocks max-width so ellipsized types expand cleanly */
+.term-octagon-wrap:hover,
+.term-octagon-wrap:focus-visible {
+    min-width: 44px !important;
+    max-width: none !important;
+    width: fit-content !important;
+    z-index: 120;
+    transform: translateY(-2px);
+    filter: drop-shadow(0 6px 14px rgba(var(--accent-info-rgb), 0.38));
+}
+
+.term-octagon-wrap.desktop-term:hover,
+.term-octagon-wrap.desktop-term:focus-visible {
+    min-width: 46px !important;
+}
+
+.term-octagon-wrap.lexicon-term-card:hover,
+.term-octagon-wrap.lexicon-term-card:focus-visible {
+    min-width: 40px !important;
+}
+
+.term-octagon-wrap:hover .term-type-bar,
+.term-octagon-wrap:focus-visible .term-type-bar {
+    overflow: visible;
+    text-overflow: clip;
+}
+
+.term-octagon-wrap.is-type-term {
+    background: linear-gradient(135deg, var(--accent-success-bright) 0%, var(--accent-success) 100%);
+}
+
+.term-octagon-wrap.is-type-term:hover {
+    filter: drop-shadow(0 6px 14px rgba(var(--accent-success-bright-rgb), 0.4));
+}
+
+.term-octagon-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    background: var(--bg-prop);
+    clip-path: polygon(
+        6.5px 0%,
+        calc(100% - 6.5px) 0%,
+        100% 6.5px,
+        100% calc(100% - 6.5px),
+        calc(100% - 6.5px) 100%,
+        6.5px 100%,
+        0% calc(100% - 6.5px),
+        0% 6.5px
+    );
+}
+
+.term-type-bar {
+    padding: 1px 7px;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--accent-arcane-light);
+    background: rgba(var(--accent-arcane-mid-rgb), 0.16);
+    border-bottom: 1px solid rgba(var(--accent-arcane-mid-rgb), 0.28);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.term-type-rest {
+    display: none;
+}
+
+.term-octagon-wrap:hover .term-type-ellipsis,
+.term-octagon-wrap:focus-visible .term-type-ellipsis {
+    display: none;
+}
+
+.term-octagon-wrap:hover .term-type-rest,
+.term-octagon-wrap:focus-visible .term-type-rest {
+    display: inline;
+}
+
+.term-octagon-wrap.is-type-term .term-type-bar {
+    color: var(--accent-success-bright);
+    background: rgba(var(--accent-success-bright-rgb), 0.14);
+    border-bottom-color: rgba(var(--accent-success-bright-rgb), 0.3);
+}
+
+.term-value-body {
+    padding: 2px 8px 3px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--text-prop);
+    text-align: center;
+}
+
+.lexicon-term-card .term-value-body {
+    padding: 2px 7px 3px;
+    font-size: 0.8rem;
+    line-height: 1.15;
+}
+
+/* Reuse core.css .prop-box / .truth-const / .truth-true / .truth-false directly */
+.term-value-body.has-truth-pill,
+.type-goal-prompt.has-truth-pill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px 3px;
+}
+
+.term-value-body .prop-box,
+.type-goal-prompt .prop-box {
+    padding: 3px 8px;
+    font-size: 12px;
+    cursor: inherit;
+    pointer-events: none;
+}
+
+.term-value-body .prop-box:hover,
+.type-goal-prompt .prop-box:hover {
+    transform: none;
+}
+
+.lexicon-term-card .term-value-body .prop-box {
+    padding: 2px 7px;
+    font-size: 10.5px;
+}
+
+/* Bottom-left Lexicon & Types legend stack (scoped to Dungeon 2) */
+#gameContainer.dungeon-2 .floor-legend-stack#floorLegendStack {
+    max-width: calc(100% - 210px);
+    box-sizing: border-box;
+    pointer-events: auto;
+    z-index: 60;
+}
+
+#gameContainer.dungeon-2 .floor-legend-stack#floorLegendStack:has(.term-octagon-wrap:hover),
+#gameContainer.dungeon-2 .floor-legend-stack#floorLegendStack:has(.term-octagon-wrap:focus-visible) {
+    max-width: calc(100% - 135px);
+    z-index: 120;
+}
+
+#gameContainer.dungeon-2 #floorLegendStack .floor-names-legend {
+    opacity: 0.56;
+    pointer-events: auto;
+    background: rgba(var(--legend-active-bg-rgb), 0.88);
+    border-color: rgba(var(--accent-arcane-mid-rgb), 0.42);
+    transition: opacity 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+#gameContainer.dungeon-2 #floorLegendStack .floor-names-legend:hover,
+#gameContainer.dungeon-2 #floorLegendStack .floor-names-legend:focus-within {
+    opacity: 1;
+}
+
+#gameContainer.dungeon-2 #floorLegendStack .floor-names-legend .floor-names-label {
+    color: var(--accent-arcane-light);
+    border-right-color: rgba(var(--accent-arcane-mid-rgb), 0.35);
+}
+
+#gameContainer.dungeon-2 .floor-types-legend {
+    border-color: rgba(var(--accent-success-bright-rgb), 0.32);
+    background: rgba(var(--accent-success-deep-rgb), 0.72);
+}
+
+#gameContainer.dungeon-2 .floor-types-legend .floor-names-label {
+    color: var(--accent-success-bright);
+    border-right-color: rgba(var(--accent-success-bright-rgb), 0.32);
+}
+
+#gameContainer.dungeon-2 .floor-legend-stack .floor-names-list {
+    gap: 8px;
+}
+
+/* Distinct Type-Inhabitation Goal Well (? : τ) */
+#gameContainer.dungeon-2 .goal-display {
+    min-width: 118px;
+}
+
+.type-goal-slot {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 118px;
+    width: fit-content;
+    padding: 2px;
+    background: linear-gradient(135deg, var(--accent-amber) 0%, var(--accent-gold) 100%);
+    clip-path: polygon(
+        12px 0%,
+        calc(100% - 12px) 0%,
+        100% 12px,
+        100% calc(100% - 12px),
+        calc(100% - 12px) 100%,
+        12px 100%,
+        0% calc(100% - 12px),
+        0% 12px
+    );
+    transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.type-goal-slot.drag-over {
+    transform: scale(1.04);
+    filter: drop-shadow(0 0 12px rgba(var(--accent-amber-rgb), 0.75));
+}
+
+.type-goal-slot.type-mismatch-shake {
+    animation: shakeError 0.35s ease;
+    background: linear-gradient(135deg, var(--accent-danger) 0%, var(--accent-danger-bright) 100%);
+}
+
+.type-goal-inner {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-prop-subbox);
+    clip-path: polygon(
+        11px 0%,
+        calc(100% - 11px) 0%,
+        100% 11px,
+        100% calc(100% - 11px),
+        calc(100% - 11px) 100%,
+        11px 100%,
+        0% calc(100% - 11px),
+        0% 11px
+    );
+}
+
+.type-goal-slot .type-goal-type-bar {
+    color: var(--accent-amber);
+    background: rgba(var(--accent-amber-rgb), 0.14);
+    border-bottom-color: rgba(var(--accent-amber-rgb), 0.3);
+}
+
+.type-goal-prompt {
+    min-height: 38px;
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--text-prop);
+    text-align: center;
+}
+
+.type-goal-slot.solved {
+    background: linear-gradient(135deg, var(--accent-success) 0%, var(--accent-success-bright) 100%);
+    filter: drop-shadow(0 0 12px rgba(var(--accent-success-rgb), 0.45));
+}
+
+.type-goal-slot.solved .type-goal-type-bar {
+    color: var(--accent-success-bright);
+    background: rgba(var(--accent-success-rgb), 0.18);
+    border-bottom-color: rgba(var(--accent-success-bright-rgb), 0.35);
+}
+
+.type-goal-slot.craft-target {
+    cursor: pointer;
+    filter: drop-shadow(0 0 12px rgba(var(--accent-arcane-mid-rgb), 0.85));
+}
+
+.term-octagon-wrap.bezel-term-card {
+    cursor: pointer;
+}
+
+/* Visual Lambda Mapping Term: [ ?x : A ] ↦ [ body : B ] inside outer A → B octagonal card */
+.term-octagon-wrap.is-lambda-fn {
+    max-width: none;
+    background: linear-gradient(135deg, var(--accent-success-bright) 0%, var(--accent-arcane) 100%);
+}
+
+.term-value-body.has-lambda-flow,
+.type-goal-prompt.has-lambda-flow {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 10px 7px;
+}
+
+.lambda-map-flow {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.lambda-map-arrow {
+    font-size: 1rem;
+    font-weight: 800;
+    color: var(--accent-amber);
+    line-height: 1;
+    user-select: none;
+}
+
+.lambda-node-box {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 44px;
+    width: fit-content;
+    padding: 1.5px;
+    background: linear-gradient(135deg, var(--accent-info) 0%, var(--accent-arcane) 100%);
+    clip-path: polygon(
+        6px 0%,
+        calc(100% - 6px) 0%,
+        100% 6px,
+        100% calc(100% - 6px),
+        calc(100% - 6px) 100%,
+        6px 100%,
+        0% calc(100% - 6px),
+        0% 6px
+    );
+}
+
+.lambda-node-box.lambda-output-box {
+    background: linear-gradient(135deg, var(--accent-success-bright) 0%, var(--accent-info) 100%);
+}
+
+.lambda-node-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    background: var(--bg-prop-subbox);
+    clip-path: polygon(
+        5.5px 0%,
+        calc(100% - 5.5px) 0%,
+        100% 5.5px,
+        100% calc(100% - 5.5px),
+        calc(100% - 5.5px) 100%,
+        5.5px 100%,
+        0% calc(100% - 5.5px),
+        0% 5.5px
+    );
+}
+
+.term-octagon-wrap.is-lambda-fn:hover {
+    z-index: 40;
+}
+
+.lambda-node-type {
+    display: none;
+    padding: 1px 6px;
+    font-size: 0.56rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--accent-arcane-light);
+    background: rgba(var(--accent-arcane-mid-rgb), 0.16);
+    border-bottom: 1px solid rgba(var(--accent-arcane-mid-rgb), 0.28);
+    text-align: center;
+    white-space: nowrap;
+}
+
+.lambda-node-box:hover:not(:has(.lambda-node-box:hover)) > .lambda-node-inner > .lambda-node-type {
+    display: block;
+}
+
+.lambda-output-box > .lambda-node-inner > .lambda-node-type {
+    color: var(--accent-success-bright);
+    background: rgba(var(--accent-success-bright-rgb), 0.14);
+    border-bottom-color: rgba(var(--accent-success-bright-rgb), 0.28);
+}
+
+.lambda-node-val {
+    padding: 2px 8px 3px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--text-prop);
+    text-align: center;
+    white-space: nowrap;
+}
+
+.lambda-node-val.has-truth-pill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px 3px;
+}
+
+/* Dungeon 2 typed-term potion entries (inherits core.css .mini-box & .truth-const styling) */
+.d2-potion-term {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-weight: 700;
+    color: var(--text-prop);
+}
+
+.d2-potion-colon {
+    margin: 0;
+    color: var(--text-secondary);
+    font-weight: 800;
+}
+
+.d2-potion-type {
+    color: var(--accent-amber);
+    font-weight: 700;
+}
+
+.potion-card .d2-potion-colon,
+.potion-card .d2-potion-type {
+    color: var(--text-ink);
+}
+
+.mini-box.d2-potion-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1px 5px;
+    line-height: 1.15;
+}
+
+.mini-box.d2-potion-box.is-conclusion {
+    background: rgba(var(--accent-success-deep-rgb), 0.65);
+    border-color: var(--accent-success-bright);
+    color: var(--accent-success-bright);
+}
+
+/* Expanded Function Application Card (Reformulate: f : A → B  ⇄  f [ ? : A ] : B) */
+.term-octagon-wrap.is-expanded-fn {
+    max-width: none;
+    background: linear-gradient(135deg, var(--accent-arcane) 0%, var(--accent-amber) 100%);
+}
+
+.term-octagon-wrap.is-expanded-fn .term-value-body {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px 8px;
+}
+
+.fn-head-expr {
+    font-weight: 700;
+    color: var(--text-prop);
+    white-space: nowrap;
+}
+
+.fn-arg-slot {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 68px;
+    padding: 1.5px;
+    background: linear-gradient(135deg, var(--accent-amber) 0%, var(--accent-gold) 100%);
+    clip-path: polygon(
+        8px 0%,
+        calc(100% - 8px) 0%,
+        100% 8px,
+        100% calc(100% - 8px),
+        calc(100% - 8px) 100%,
+        8px 100%,
+        0% calc(100% - 8px),
+        0% 8px
+    );
+    transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.fn-arg-slot.drag-over {
+    transform: scale(1.05);
+    filter: drop-shadow(0 0 8px rgba(var(--accent-amber-rgb), 0.75));
+}
+
+.fn-arg-slot.type-mismatch-shake {
+    animation: shakeError 0.35s ease;
+    background: linear-gradient(135deg, var(--accent-danger) 0%, var(--accent-danger-bright) 100%);
+}
+
+.fn-arg-slot-inner {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-prop-subbox);
+    clip-path: polygon(
+        7px 0%,
+        calc(100% - 7px) 0%,
+        100% 7px,
+        100% calc(100% - 7px),
+        calc(100% - 7px) 100%,
+        7px 100%,
+        0% calc(100% - 7px),
+        0% 7px
+    );
+}
+
+.fn-arg-slot-bar {
+    padding: 1px 8px;
+    font-size: 0.6rem;
+    font-weight: 700;
+    color: var(--accent-amber);
+    background: rgba(var(--accent-amber-rgb), 0.14);
+    border-bottom: 1px solid rgba(var(--accent-amber-rgb), 0.28);
+    text-align: center;
+    white-space: nowrap;
+}
+
+.fn-arg-slot-well {
+    min-height: 24px;
+    min-width: 54px;
+    padding: 3px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.78rem;
+    color: rgba(var(--mini-subpill-tint-rgb), 0.35);
+}
+
+.term-octagon-wrap.reformulate-target {
+    cursor: pointer;
+    box-shadow: 0 0 0 2px rgba(var(--accent-amber-rgb), 0.7);
+}
+
+.term-type-bar.reformulate-peel-target {
+    cursor: pointer;
+    color: var(--text-bright) !important;
+    background: rgba(var(--accent-info-rgb), 0.36) !important;
+    box-shadow: inset 0 0 0 1px rgba(var(--accent-info-rgb), 0.85);
+    transition: background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.term-type-bar.reformulate-peel-target:hover {
+    background: rgba(var(--accent-info-rgb), 0.56) !important;
+    box-shadow: inset 0 0 0 1.5px var(--accent-amber);
+}
+
+.fn-arg-slot.reformulate-fold-target {
+    cursor: pointer;
+    background: linear-gradient(135deg, var(--accent-success-bright) 0%, var(--accent-info) 100%);
+    filter: drop-shadow(0 0 6px rgba(var(--accent-success-bright-rgb), 0.65));
+}
+
+.fn-arg-slot.reformulate-fold-target:hover {
+    transform: scale(1.06);
+    filter: drop-shadow(0 0 10px rgba(var(--accent-success-bright-rgb), 0.95));
+}
+
+.term-value-body.reformulate-body-fold-target {
+    cursor: pointer;
+}

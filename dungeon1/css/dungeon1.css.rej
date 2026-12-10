@@ -1,0 +1,17 @@
+@@ -56,6 +56,16 @@
+ .goal-display .formula-subpill,
+ .potion-conclusion-box .formula-subpill {
+     border-color: rgba(var(--accent-success-bright-rgb), 0.42);
++}
++
++.potion-slot .schema-var:not(.bound-var),
++.potion-conclusion-box .schema-var:not(.bound-var) {
++    border: none;
++    background: transparent;
++    padding: 0;
++    border-radius: 0;
++    color: inherit;
++    letter-spacing: 0.3px;
+ }
+ 
+ .bezel-assumption .formula-subpill {
