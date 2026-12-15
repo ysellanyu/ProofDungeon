@@ -19,7 +19,8 @@ const DATA = {
         cleave_lem: 'Cast Cleave and click any proposition P in the LEXICON bar to branch the proof into two hypothetical worlds: one assuming P and the other assuming ¬P (Law of Excluded Middle).',
         etch_def: 'Cast Etch to inscribe a compound proposition into the LEXICON bar (or optionally assign it a definition name such as A := B ∨ C). While Etch is open, click any highlighted sub-formula in the room to pick it directly, or assemble one from the palette.',
         clarify_negation: 'Cast Clarify, choose ¬?P := ?P → False from DEFINITIONS, and click ¬P (as a goal or workspace item) to unfold it into P → False.',
-        clarify_biimplication: 'Cast Clarify, choose ?A ⇔ ?B := (?A → ?B) ∧ (?B → A) from DEFINITIONS, and click A ⇔ B to unfold it.'
+        clarify_biimplication: 'Cast Clarify, choose ?A ⇔ ?B := (?A → ?B) ∧ (?B → A) from DEFINITIONS, and click A ⇔ B to unfold it.',
+        substitute_equiv: 'Cast Substitute by clicking a logical equivalence (A ⇔ B) on the dungeon floor to choose a rewrite direction, then click a matching sub-formula in another proposition or the goal to replace it.'
     },
 
     CODEX: {
@@ -158,6 +159,7 @@ const DATA = {
             },
             { id: 'spell_reformulate', title: '🔄 Reformulate', body: 'Equip Reformulate, then click either the potion in the cauldron or the level\'s target potion card. Once selected, click or drag a premise across ⊢ to move it into the conclusion as an implication antecedent (or vice versa), then click ✓ to apply changes to the level target.' },
             { id: 'spell_etch', title: '✍️ Etch', sharedRef: 'etch_def' },
+            { id: 'spell_substitute', title: '🔁 Substitute', sharedRef: 'substitute_equiv' },
             { id: 'spell_record', title: '⏺️ Record', body: 'Equip Record inside an inner world and click a goal. This will record the present state of the room as a <i>claim</i>, or a potion draft. The propositions currently present on the floor are the premises, and the selected goal is the conclusion. Once you press record, you can no longer drag in propositions from the outer layer, as your premises are locked in. Once you successfully unlock the selected goal, the claim is proved and the draft potion is added to your book!' }
         ]
     },
@@ -273,6 +275,13 @@ const DATA = {
             icon: '🔄',
             hint: 'Click the cauldron potion or the level target potion card, then click/drag propositions across ⊢ to curry or uncurry',
             canCast: () => Boolean(Model.getActivePotionDef() || Model.getLevelTargetPotionDef()),
+            cast: () => {}
+        },
+        substitute: {
+            name: 'substitute',
+            icon: '🔁',
+            hint: 'Click a logical equivalence (A ⇔ B) on the floor to select it, then click a proposition or the goal to substitute',
+            canCast: () => Model.getAllActiveItemLists().some(list => list.some(it => Boolean(Model.getSubstituteRule(it.expr)))),
             cast: () => {}
         }
     },

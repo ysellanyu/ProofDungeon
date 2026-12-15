@@ -428,6 +428,37 @@ DATA.registerDungeon({
             spellLimits: { incept: 1 }
         },
         {
+            id: 'iff_refl',
+            section: 'If And Only If',
+            title: 'Same-self',
+            codename: 'iff_refl',
+            goal: 'A ⇔ A',
+            potionInfo: 'Reflexivity of logical equivalence: anything is logically equivalent to itself',
+            assumptions: [],
+            spellLimits: { incept: 1 }
+        },
+        {
+            id: 'iff_trans',
+            section: 'If And Only If',
+            title: 'Transitivity',
+            codename: 'iff_trans',
+            goal: 'A ⇔ C',
+            potionInfo: 'Reflexivity of logical equivalence: anything is logically equivalent to itself',
+            assumptions: ['A ⇔ B','B ⇔ C'],
+            spellLimits: { incept: 0},
+            unlockSpells: ['substitute']
+        },
+        {
+            id: 'iff_comm',
+            section: 'If And Only If',
+            title: 'Commutativity',
+            codename: 'iff_comm',
+            goal: 'B ⇔ A',
+            potionInfo: 'Reflexivity of logical equivalence: anything is logically equivalent to itself',
+            assumptions: ['A ⇔ B'],
+            spellLimits: { incept: 0}
+        },
+        {
             id: 'imp_distr_and',
             section: 'If And Only If',
             title: 'Implying And',
@@ -438,6 +469,17 @@ DATA.registerDungeon({
             assumptions: [],
             spellLimits: {reformulate : 0},
             cauldronLimit : 0
+        },
+        {
+            id: 'imp_distr_thrand',
+            section: 'If And Only If',
+            title: 'Implying And',
+            codename: 'imp_distr_thrand',
+            goal: '(A → (B ∧ (C ∧ D))) ⇔ ((A → B) ∧ ((A → C) ∧ (A → D)))',
+            potionInfo: 'Implication distributes across multiple conjunctions.',
+            hint: null,
+            assumptions: [],
+            spellLimits: {reformulate : 0, incept : 0}
         },
         {
             id: 'conj_implies',
@@ -463,10 +505,10 @@ DATA.registerDungeon({
             spellLimits: { incept: 2 }
         },
         {
-            id: 'iff_comm',
+            id: 'iff_comm_iff',
             section: 'If And Only If',
             title: 'Equivalence Commutes',
-            codename: 'iff_comm',
+            codename: 'iff_comm_iff',
             goal: '(A ⇔ B) ⇔ (B ⇔ A)',
             potionInfo: 'Equivalence is commutative: A ⇔ B if and only if B ⇔ A.',
             assumptions: [],
@@ -524,7 +566,7 @@ DATA.registerDungeon({
             goal: '(P ∨ Q) ⇔ (Q ∨ P)',
             potionInfo: 'Logical Equivalence of Swapped Disjunctions: P ∨ Q and Q ∨ P are logically equivalent; each implies the other.',
             assumptions: [],
-            spellLimits: { incept: 2 }
+            spellLimits: { incept: 2, claim : 0 }
         },
         {
             id: 'disj_three',
@@ -569,6 +611,40 @@ DATA.registerDungeon({
             assumptions: ['¬(¬P)'],
             spellLimits: {clarify : 1},
             cauldronLimit: 0
-        }
+        },
+        {
+            id: 'double_cleave',
+            section: 'Non-constructive',
+            title: 'Venn Diagram',
+            codename: 'double_cleave',
+            goal: '(P ∧ Q) ∨ (P ∧ (¬ Q)) ∨ ( (¬ P) ∧ Q ) ∨ ((¬ P) ∧ (¬ Q)) ',
+            potionInfo: 'For any two propositions (assuming excluded middle), one of the four combinations of their truth and falsehood must hold.',
+            hintId: 'new_spell_unlocked',
+            assumptions: [],
+            spellLimits: {clarify : 0},
+            cauldronLimit: 0
+        },
+        {
+            id: 'and_assoc_iff',
+            section: 'Identities',
+            title: 'And Associates',
+            codename: 'and_assoc_iff',
+            goal: '(A ∧ (B ∧ C)) ⇔ ((A ∧ B) ∧ C) ',
+            potionInfo: 'For any two propositions (assuming excluded middle), one of the four combinations of their truth and falsehood must hold.',
+            assumptions: [],
+            spellLimits: {focus: 0, incept: 1},
+            cauldronLimit: 6
+        },
+        {
+            id: 'or_assoc_iff',
+            section: 'Identities',
+            title: 'Or Associates',
+            codename: 'or_assoc_iff',
+            goal: '(A ∨ (B ∨ C)) ⇔ ((A ∨ B) ∨ C) ',
+            potionInfo: 'For any two propositions (assuming excluded middle), one of the four combinations of their truth and falsehood must hold.',
+            assumptions: [],
+            spellLimits: {split: 2},
+            cauldronLimit: 5
+        },
     ]
 });

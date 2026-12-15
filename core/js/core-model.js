@@ -38,7 +38,8 @@ const Model = {
         workspaceItems: [],
         branchItems: { 0: [], 1: [] },
         definitions: {},
-        nextItemSeq: 1
+        nextItemSeq: 1,
+        substituteState: null
     },
 
     /**
@@ -137,6 +138,7 @@ const Model = {
         const prog = this.getDungeonProgress(s.currentDungeon);
         prog.currentLevelId = levelId;
 
+        s.substituteState = null;
         s.activeDeployedPotion = null;
         s.armedSpell = null;
         s.reformulateTarget = null;
@@ -202,6 +204,31 @@ const Model = {
         return this.parseExpr(String(spec));
     },
 
+    // --- AST Extension Registry ---
+    astHandlers: {},
+    customStringParsers: [],
+    customCraftCheckers: [],
+    lexiconProviders: [],
+
+    registerLexiconProvider(providerFn) {
+        this.lexiconProviders.push(providerFn);
+    },
+
+    registerAstHandler(kind, handler) {
+        this.astHandlers[kind] = { ...(this.astHandlers[kind] || {}), ...handler };
+        if (handler.precedence !== undefined) {
+            this.EXPR_PRECEDENCE[kind] = handler.precedence;
+        }
+    },
+
+    registerStringParser(parserFn) {
+        this.customStringParsers.push(parserFn);
+    },
+
+    registerCraftChecker(checkerFn) {
+        this.customCraftCheckers.push(checkerFn);
+    },
+
     // --- Canonical Expression AST ---
 
     EXPR_PRECEDENCE: {
@@ -223,6 +250,9 @@ const Model = {
                     clarifiedView: input.clarifiedView === 'original' ? 'original' : 'clarified'
                 }
                 : {};
+            const customObj = this.astHandlers[input.kind]?.parseObject;
+            if (customObj) return { ...customObj(input), ...meta };
+
             if (input.kind === 'const') return { kind: 'const', val: input.val, ...meta };
             if (input.kind === 'atom') return { kind: 'atom', name: input.name || input.v, ...meta };
             if (input.kind === 'negation') {
@@ -233,7 +263,13 @@ const Model = {
             return { kind: input.kind, left: this.parseExpr(l), right: this.parseExpr(r), ...meta };
         }
 
-        const s = this.stripOuterParens(String(input));
+        const rawStr = String(input);
+        for (const parser of this.customStringParsers) {
+            const parsed = parser(rawStr);
+            if (parsed) return parsed;
+        }
+
+        const s = this.stripOuterParens(rawStr);
         if (s === 'True' || s === 'False') {
             return { kind: 'const', val: s };
         }
@@ -309,6 +345,10 @@ const Model = {
 
     formatExpr(input, parentPrec = 0) {
         const ast = this.parseExpr(input);
+        if (!ast) return '';
+        const customFormat = this.astHandlers[ast.kind]?.format;
+        if (customFormat) return customFormat(ast, parentPrec);
+
         const prec = this.EXPR_PRECEDENCE[ast.kind] || 6;
         let text = '';
 
@@ -417,12 +457,16 @@ const Model = {
             .filter(name => !excluded.has(name))
             .map(expr => ({ expr }));
 
-        return {
+        let result = {
             definitions: this.getLevelDefinitions(levelId),
             locals,
             primitives: ['True', 'False'].map(expr => ({ expr })),
             etched: customLex.map(expr => ({ expr }))
         };
+        for (const provider of this.lexiconProviders) {
+            result = provider(result, levelId) || result;
+        }
+        return result;
     },
 
     removeLexiconProposition(expr) {
@@ -628,6 +672,10 @@ const Model = {
         const astA = this.parseExpr(a);
         const astB = this.parseExpr(b);
         if (astA.kind !== astB.kind) return false;
+
+        const customEquals = this.astHandlers[astA.kind]?.equals;
+        if (customEquals) return customEquals(astA, astB);
+
         if (astA.kind === 'const') return astA.val === astB.val;
         if (astA.kind === 'atom') return astA.name === astB.name;
         if (astA.kind === 'negation') return this.exprEquals(astA.operand, astB.operand);
@@ -650,6 +698,9 @@ const Model = {
                 clarifiedView: ast.clarifiedView === 'original' ? 'original' : 'clarified'
             }
             : {};
+        const customClone = this.astHandlers[ast.kind]?.clone;
+        if (customClone) return { ...customClone(ast), ...meta };
+
         if (ast.kind === 'const') return { kind: 'const', val: ast.val, ...meta };
         if (ast.kind === 'atom') return { kind: 'atom', name: ast.name, ...meta };
         if (ast.kind === 'negation') {
@@ -831,6 +882,7 @@ const Model = {
 
     canCraftExpr(expr) {
         if (!this.canCraftMore()) return false;
+        if (this.customCraftCheckers.some(fn => fn(expr))) return true;
         return Boolean(
             this.stripOuterParens(expr) === 'True' ||
             this.splitImplicationGoal(expr) ||
@@ -903,6 +955,10 @@ const Model = {
     },
 
     isSpellDisabled(spellId) {
+        const topFrame = this.state.proofStack[this.state.proofStack.length - 1];
+        if (topFrame && topFrame.kind === 'disjunction-elim') {
+            return spellId !== 'focus';
+        }
         const maxUses = this.getSpellMaxUses(spellId);
         if (maxUses === 0) return true;
         return this.getRemainingSpellUses(spellId) <= 0;
@@ -1117,7 +1173,13 @@ const Model = {
 
     unifyVariables(proposedBindings) {
         for (const [varName, val] of Object.entries(proposedBindings)) {
-            if (this.state.potionBindings[varName] && !this.exprEquals(this.state.potionBindings[varName], val)) {
+            const existing = this.state.potionBindings[varName];
+            if (!existing) continue;
+            const isTerm = (v) => v && typeof v === 'object' && (v.kind === 'term_var' || v.kind === 'term_app');
+            const same = (isTerm(existing) || isTerm(val)) && typeof Model1_5 !== 'undefined'
+                ? Model1_5.termEquals(existing, val)
+                : this.exprEquals(existing, val);
+            if (!same) {
                 return false;
             }
         }
@@ -1156,14 +1218,21 @@ const Model = {
             return this.matchPatternToExpr(pat.operand, ast.operand, bindings);
         }
 
+        if (typeof this.matchCustomPattern === 'function' && this.isCustomPatternKind?.(pat.kind)) {
+            return this.matchCustomPattern(pat, ast, bindings);
+        }
+
         if (ast.kind !== pat.kind) return null;
         if (!this.matchPatternToExpr(pat.l, ast.left, bindings)) return null;
         if (!this.matchPatternToExpr(pat.r, ast.right, bindings)) return null;
         return bindings;
     },
 
-    exprToPattern(exprInput) {
+    exprToPattern(exprInput, boundVars = new Set()) {
         const ast = this.parseExpr(exprInput);
+        const customToPattern = this.astHandlers[ast.kind]?.exprToPattern;
+        if (customToPattern) return customToPattern(ast, boundVars);
+
         if (ast.kind === 'const') {
             return { kind: 'const', val: ast.val };
         }
@@ -1175,13 +1244,13 @@ const Model = {
         if (ast.kind === 'negation') {
             return {
                 kind: 'negation',
-                operand: this.exprToPattern(ast.operand)
+                operand: this.exprToPattern(ast.operand, boundVars)
             };
         }
         return {
             kind: ast.kind,
-            l: this.exprToPattern(ast.left),
-            r: this.exprToPattern(ast.right)
+            l: this.exprToPattern(ast.left, boundVars),
+            r: this.exprToPattern(ast.right, boundVars)
         };
     },
 
@@ -1228,6 +1297,9 @@ const Model = {
 
     clonePattern(pat) {
         if (!pat || typeof pat !== 'object') return pat;
+        if (typeof this.cloneCustomPattern === 'function' && this.isCustomPatternKind?.(pat.kind)) {
+            return this.cloneCustomPattern(pat);
+        }
         if (pat.kind === 'const' || pat.kind === 'atom') return { ...pat };
         if (pat.kind === 'negation') {
             return { kind: 'negation', operand: this.clonePattern(pat.operand) };
@@ -1249,6 +1321,9 @@ const Model = {
 
     getPatternVars(pat) {
         if (!pat) return [];
+        if (typeof this.getCustomPatternVars === 'function' && this.isCustomPatternKind?.(pat.kind)) {
+            return this.getCustomPatternVars(pat);
+        }
         if (typeof pat === 'string') return this.isPatternConst(pat) ? [] : [pat];
         if (pat.kind === 'const') return [];
         if (pat.kind === 'atom') return this.isPatternConst(pat.v) ? [] : [pat.v];
@@ -1262,6 +1337,9 @@ const Model = {
 
     patternToExpr(pat, bindings = this.state.potionBindings) {
         if (!pat) return { kind: 'const', val: 'True' };
+        if (typeof this.customPatternToExpr === 'function' && this.isCustomPatternKind?.(pat.kind)) {
+            return this.customPatternToExpr(pat, bindings);
+        }
         if (typeof pat === 'string') {
             if (this.isPatternConst(pat)) return this.parseExpr(pat);
             return (bindings && bindings[pat]) ? this.cloneAst(bindings[pat]) : { kind: 'atom', name: pat };
@@ -1496,11 +1574,18 @@ const Model = {
     resolvePatternSide(sym, bindings = this.state.potionBindings) {
         if (this.isPatternConst(sym)) return sym;
         const val = bindings ? bindings[sym] : undefined;
+        if (val && typeof val === 'object' && (val.kind === 'term_var' || val.kind === 'term_app') && typeof Model1_5 !== 'undefined') {
+            return Model1_5.formatTerm(val);
+        }
         return val !== undefined && val !== null ? this.formatExpr(val) : val;
     },
 
     formatDraggedProposition(dataTransfer) {
         const type = dataTransfer.getData('type');
+        if (type === 'fo-term') {
+            const raw = dataTransfer.getData('text/plain');
+            return typeof Model1_5 !== 'undefined' ? Model1_5.formatTerm(raw) : raw.trim();
+        }
         if (type === 'atom' || type === 'level-name') {
             const raw = dataTransfer.getData('text/plain');
             return this.canonicalize(raw);
@@ -1512,6 +1597,9 @@ const Model = {
     },
 
     formatPatternLabel(pat, bindings = this.state.potionBindings) {
+        if (pat && typeof pat === 'object' && typeof this.customPatternToExpr === 'function' && this.isCustomPatternKind?.(pat.kind)) {
+            return this.formatExpr(this.customPatternToExpr(pat, bindings));
+        }
         if (typeof pat === 'string') return this.canonicalize(this.resolvePatternSide(pat, bindings));
         if (pat.kind === 'const') return pat.val;
         if (pat.kind === 'atom') return this.canonicalize(this.resolvePatternSide(pat.v, bindings));
@@ -1523,5 +1611,104 @@ const Model = {
             left: this.parseExpr(this.formatPatternLabel(pat.l, bindings)),
             right: this.parseExpr(this.formatPatternLabel(pat.r, bindings))
         });
+    },
+
+    getSubstituteRule(exprInput) {
+        const ast = this.parseExpr(exprInput);
+        if (!ast) return null;
+        if (ast.kind === 'biimplication') {
+            return { lhs: this.cloneAst(ast.left), rhs: this.cloneAst(ast.right), domain: 'prop' };
+        }
+        return null;
+    },
+    
+    getActiveSubstituteDirection(subState = this.state.substituteState) {
+        if (!subState) return null;
+        return {
+            from: subState.reversed ? subState.rhs : subState.lhs,
+            to: subState.reversed ? subState.lhs : subState.rhs,
+            domain: subState.domain
+        };
+    },
+    
+    matchesRewriteTarget(node, dir) {
+        if (!node || !dir) return false;
+        if (dir.domain === 'prop') {
+            return this.exprEquals(node, dir.from);
+        }
+        return false;
+    },
+    
+    // Pre-order traversal collecting outermost matches as { index, node }
+    collectRewriteOccurrences(exprInput, dir, counter = { next: 0 }, out = []) {
+        const ast = this.parseExpr(exprInput);
+        if (!ast || !dir) return out;
+    
+        if (dir.domain === 'prop' && this.matchesRewriteTarget(ast, dir)) {
+            out.push({ index: counter.next++, node: this.cloneAst(ast) });
+            return out;
+        }
+    
+        if (ast.kind === 'negation') {
+            this.collectRewriteOccurrences(ast.operand, dir, counter, out);
+        } else if (
+            ast.kind === 'implication' ||
+            ast.kind === 'conjunction' ||
+            ast.kind === 'disjunction' ||
+            ast.kind === 'biimplication'
+        ) {
+            this.collectRewriteOccurrences(ast.left, dir, counter, out);
+            this.collectRewriteOccurrences(ast.right, dir, counter, out);
+        } else if (typeof this.collectCustomRewriteOccurrences === 'function') {
+            this.collectCustomRewriteOccurrences(ast, dir, counter, out);
+        }
+        return out;
+    },
+    
+    // Rewrites either all matches (selectedIndices === null) or a Set of match indices
+    rewriteAstOccurrences(exprInput, dir, selectedIndices = null, counter = { next: 0 }) {
+        const ast = this.cloneAst(this.parseExpr(exprInput));
+        if (!ast || !dir) return ast;
+    
+        if (dir.domain === 'prop' && this.matchesRewriteTarget(ast, dir)) {
+            const idx = counter.next++;
+            if (!selectedIndices || selectedIndices.has(idx)) {
+                return this.cloneAst(dir.to);
+            }
+            return ast;
+        }
+    
+        if (ast.kind === 'negation') {
+            return {
+                ...ast,
+                operand: this.rewriteAstOccurrences(ast.operand, dir, selectedIndices, counter)
+            };
+        }
+        if (
+            ast.kind === 'implication' ||
+            ast.kind === 'conjunction' ||
+            ast.kind === 'disjunction' ||
+            ast.kind === 'biimplication'
+        ) {
+            return {
+                ...ast,
+                left: this.rewriteAstOccurrences(ast.left, dir, selectedIndices, counter),
+                right: this.rewriteAstOccurrences(ast.right, dir, selectedIndices, counter)
+            };
+        }
+        if (typeof this.rewriteCustomAstNode === 'function') {
+            return this.rewriteCustomAstNode(ast, dir, selectedIndices, counter);
+        }
+        return ast;
+    },
+    
+    replaceWorkspaceItemExpr(itemId, newExprInput) {
+        const item = this.findItemById(itemId);
+        if (!item) return null;
+        const nextAst = this.parseExpr(newExprInput);
+        item.expr = nextAst;
+        item.kind = this.exprDisplayKind(nextAst);
+        if (!item.inert) item.derived = true;
+        return item;
     }
 };

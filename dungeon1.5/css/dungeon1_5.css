@@ -1,0 +1,135 @@
+/* Dungeon 1.5 — First-Order Terms (Octagonal Chips), Equality & Universal Quantifiers */
+
+/* Octagonal Term Chips in LOCAL Lexicon */
+#floorLocalsLegend .floor-name-tag.fo-octagon-term,
+#floorLocalsLegend .floor-name-tag[data-type="Term"] {
+    clip-path: polygon(
+        8px 0%,
+        calc(100% - 8px) 0%,
+        100% 8px,
+        100% calc(100% - 8px),
+        calc(100% - 8px) 100%,
+        8px 100%,
+        0% calc(100% - 8px),
+        0% 8px
+    );
+    border-radius: 0;
+    padding: 4px 12px;
+    background: linear-gradient(135deg, rgba(253, 203, 110, 0.24), rgba(225, 112, 85, 0.22));
+    color: #ffeaa7;
+    font-weight: 700;
+    cursor: grab;
+    pointer-events: auto !important;
+    transition: transform 0.16s ease, filter 0.16s ease;
+}
+
+#floorLocalsLegend .floor-name-tag.fo-octagon-term:hover,
+#floorLocalsLegend .floor-name-tag[data-type="Term"]:hover {
+    transform: translateY(-1px) scale(1.04);
+    filter: brightness(1.18);
+}
+
+#floorLocalsLegend .floor-name-tag.fo-octagon-term:active {
+    cursor: grabbing;
+}
+
+/* Inline Octagonal Term Pills inside Equalities, Predicates & ∀ Binders */
+.fo-term-inline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 9px;
+    margin: 0 2px;
+    font-weight: 700;
+    font-size: 0.92em;
+    color: #ffeaa7;
+    background: rgba(253, 203, 110, 0.18);
+    clip-path: polygon(
+        6px 0%,
+        calc(100% - 6px) 0%,
+        100% 6px,
+        100% calc(100% - 6px),
+        calc(100% - 6px) 100%,
+        6px 100%,
+        0% calc(100% - 6px),
+        0% 6px
+    );
+}
+
+/* Equality Workspace Cards */
+.fo-equality-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-color: rgba(253, 203, 110, 0.55);
+}
+
+.fo-eq-op {
+    color: #fdcb6e;
+    font-weight: 800;
+    padding: 0 3px;
+}
+
+/* Universal Quantifier Workspace Cards */
+.fo-forall-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-color: rgba(162, 155, 254, 0.6);
+    transition: box-shadow 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.fo-forall-box.fo-term-drop-hover,
+.goal-label.fo-term-drop-hover {
+    border-color: #fdcb6e !important;
+    box-shadow: 0 0 18px rgba(253, 203, 110, 0.55);
+    transform: scale(1.03);
+}
+
+.fo-quant-binder {
+    color: #a29bfe;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.fo-quant-comma {
+    color: #b2bec3;
+    margin-right: 2px;
+}
+
+/* Variable Capture Guard Modal */
+.fo-rename-card {
+    max-width: 420px;
+}
+
+.fo-rename-affected {
+    margin: 10px 0;
+    padding-left: 20px;
+    color: #dfe6e9;
+}
+
+.fo-rename-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 0 6px;
+}
+
+.fo-rename-row input {
+    width: 96px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid #a29bfe;
+    background: #141424;
+    color: #ffeaa7;
+    font-weight: 700;
+}
+
+.fo-rename-error {
+    min-height: 18px;
+    font-size: 12px;
+    color: #ff7675;
+    margin-bottom: 8px;
+}
