@@ -19,7 +19,7 @@ const DATA = {
         cleave_lem: 'Cast Cleave and click any proposition P in the LEXICON bar to branch the proof into two hypothetical worlds: one assuming P and the other assuming ¬P (Law of Excluded Middle).',
         etch_def: 'Cast Etch to inscribe a compound proposition into the LEXICON bar (or optionally assign it a definition name such as A := B ∨ C). While Etch is open, click any highlighted sub-formula in the room to pick it directly, or assemble one from the palette.',
         clarify_negation: 'Cast Clarify, choose ¬?P := ?P → False from DEFINITIONS, and click ¬P (as a goal or workspace item) to unfold it into P → False.',
-        clarify_biimplication: 'Cast Clarify, choose ?A ⇔ ?B := (?A → ?B) ∧ (?B → A) from DEFINITIONS, and click A ⇔ B to unfold it.',
+        clarify_biimplication: 'Cast Clarify, choose ?A ⇔ ?B := (?A → ?B) ∧ (?B → ?A) from DEFINITIONS, and click A ⇔ B to unfold it.',
         substitute_equiv: 'Cast Substitute by clicking a logical equivalence (A ⇔ B) on the dungeon floor to choose a rewrite direction, then click a matching sub-formula in another proposition or the goal to replace it.'
     },
 
@@ -281,7 +281,9 @@ const DATA = {
             name: 'substitute',
             icon: '🔁',
             hint: 'Click a logical equivalence (A ⇔ B) on the floor to select it, then click a proposition or the goal to substitute',
-            canCast: () => Model.getAllActiveItemLists().some(list => list.some(it => Boolean(Model.getSubstituteRule(it.expr)))),
+            canCast: () =>
+                Model.getAllActiveItemLists().some(list => list.some(it => Boolean(Model.getSubstituteRule(it.expr)))) ||
+                Model.getMatchingIdentityPotions().length > 0,
             cast: () => {}
         }
     },

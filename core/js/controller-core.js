@@ -143,6 +143,32 @@ const Controller = {
 
         View.renderDungeonSwitcher();
         View.renderGrimoireFolders();
+        const curDungeonNum = Number(Model.state.currentDungeon || 1);
+        if (curDungeonNum > 1) {
+            DATA.CODEX_CATEGORIES.forEach(cat => {
+                (DATA.CODEX[cat.id] || []).forEach(base => {
+                    const baseDungeon = Number(base.dungeon ?? 1);
+                    const hasParentBody = Boolean(base.body || base.sharedRef);
+                    if (baseDungeon < curDungeonNum && hasParentBody && !Model.state.unlockedCodex.has(base.id)) {
+                        this.unlockCodexEntry(base.id, {}, { silent: true, deferSave: true });
+                        const ent = Model.state.unlockedCodex.get(base.id);
+                        if (ent) ent.unread = false;
+                    }
+                    if (Array.isArray(base.subcases)) {
+                        base.subcases.forEach(sub => {
+                            const subDungeon = Number(sub.dungeon ?? baseDungeon);
+                            if (subDungeon < curDungeonNum && !Model.state.unlockedCodex.has(sub.id)) {
+                                this.unlockCodexEntry(sub.id, {}, { silent: true, deferSave: true });
+                                const ent = Model.state.unlockedCodex.get(sub.id);
+                                if (ent) ent.unread = false;
+                            }
+                        });
+                    }
+                });
+            });
+        }
+        Model.state.activeCodexFolder = curDungeonNum;
+        View.renderCodexSidebar();
 
         if (activated.levelId) {
             this.loadLevel(activated.levelId);

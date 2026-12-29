@@ -59,7 +59,11 @@ Object.assign(Controller, {
         if (spellId === 'reformulate') {
             Model.state.reformulateTarget = null;
         }
-        View.updateSpellAvailability();
+        if (spellId === 'substitute') {
+            View.refreshSubstituteTargets();
+        } else {
+            View.updateSpellAvailability();
+        }
         this.setSpellDrawerOpen(false);
     },
 
@@ -145,7 +149,7 @@ Object.assign(Controller, {
 
         if (Model.state.armedSpell === 'substitute') {
             ev.stopPropagation();
-            this.handleSubstitutePropClick(item.id);
+            this.handleSubstitutePropClick(item.id, ev);
             return;
         }
 
@@ -224,7 +228,10 @@ Object.assign(Controller, {
         if (topFrame && (topFrame.kind === 'conjunction' || topFrame.kind === 'disjunction')) return;
 
         if (armed === 'substitute' && Model.state.substituteState) {
-            this.applySubstituteToTarget({ kind: 'goal', subgoalIdx: null });
+            const ev = typeof window !== 'undefined' ? window.event : null;
+            const subEl = ev?.target?.closest?.('.sub-pickable, .sub-scope') || null;
+            const path = subEl ? (subEl.dataset.subPath || '') : '';
+            this.applySubstituteToTarget({ kind: 'goal', subgoalIdx: null, path });
             return;
         }
 
@@ -268,7 +275,9 @@ Object.assign(Controller, {
         ev.stopPropagation();
 
         if (armed === 'substitute' && Model.state.substituteState) {
-            this.applySubstituteToTarget({ kind: 'goal', subgoalIdx });
+            const subEl = ev?.target?.closest?.('.sub-pickable, .sub-scope') || null;
+            const path = subEl ? (subEl.dataset.subPath || '') : '';
+            this.applySubstituteToTarget({ kind: 'goal', subgoalIdx, path });
             return;
         }
 
@@ -332,7 +341,9 @@ Object.assign(Controller, {
         ev.stopPropagation();
 
         if (armed === 'substitute' && Model.state.substituteState) {
-            this.applySubstituteToTarget({ kind: 'goal', subgoalIdx: goalIdx });
+            const subEl = ev?.target?.closest?.('.sub-pickable, .sub-scope') || null;
+            const path = subEl ? (subEl.dataset.subPath || '') : '';
+            this.applySubstituteToTarget({ kind: 'goal', subgoalIdx: goalIdx, path });
             return;
         }
 
@@ -385,7 +396,7 @@ Object.assign(Controller, {
     },
 
     handleDisjunctionClick(ev, leftExpr, rightExpr, parentId) {
-        if (Model.state.armedSpell === 'clarify') {
+        if (Model.state.armedSpell === 'clarify' || Model.state.armedSpell === 'substitute') {
             this.handlePropClick(ev);
             return;
         }
@@ -470,9 +481,10 @@ Object.assign(Controller, {
         this.focusSplitBranch(branchIdx);
     },
 
-    mergeOuterBezelItems(parentOuter = [], localItems = [], lockInherited = false) {
+    mergeOuterBezelItems(parentOuter = [], localItems = [], lockInherited = false, preserveImported = false) {
         const inherited = (parentOuter || []).map(item => ({
             ...Model.cloneItems([item])[0],
+            imported: preserveImported ? Boolean(item.imported) : false,
             bezelLocked: Boolean(lockInherited || item.bezelLocked)
         }));
         const combined = [...inherited];
@@ -480,8 +492,9 @@ Object.assign(Controller, {
             const existing = combined.find(e => Model.exprEquals(e.expr, item.expr));
             if (existing) {
                 existing.bezelLocked = false;
+                existing.imported = false;
             } else {
-                combined.push({ ...item, bezelLocked: false });
+                combined.push({ ...item, imported: false, bezelLocked: false });
             }
         });
         return combined;
@@ -502,7 +515,7 @@ Object.assign(Controller, {
         };
 
         const branchItems = Model.snapshotActiveItems(branchIdx);
-        const outerItems = this.mergeOuterBezelItems(parentFrame.outerItems, [], false);
+        const outerItems = this.mergeOuterBezelItems(parentFrame.outerItems, [], false, true);
         const goalAst = parentFrame.goalAst
             ? Model.cloneAst(parentFrame.goalAst)
             : Model.parseExpr(parentFrame.goal);
@@ -561,10 +574,6 @@ Object.assign(Controller, {
     claimProposition(targetExpr, branchIdx = null) {
         const rawSourceAst = Model.parseExpr(targetExpr);
         const sourceAst = Model.buildDisplayedAst(rawSourceAst);
-        const customCraft = sourceAst && this.craftHandlers[sourceAst.kind]?.incept;
-        if (customCraft && customCraft(branchIdx, overrideGoal, subgoalIdx, opts, sourceAst)) {
-            return;
-        }
         const targetGoalStr = Model.formatExpr(sourceAst);
 
         const container = document.getElementById('gameContainer');
@@ -692,6 +701,10 @@ Object.assign(Controller, {
                 : Model.parseExpr(overrideGoal))
             : (parentFrame?.goalAst || Model.state.currentGoalAst || Model.parseExpr(targetGoal));
         const sourceAst = Model.buildDisplayedAst(rawSourceAst);
+        const customCraft = sourceAst && this.craftHandlers[sourceAst.kind]?.incept;
+        if (customCraft && customCraft(branchIdx, overrideGoal, subgoalIdx, opts, sourceAst)) {
+            return;
+        }
         const targetGoalStr = Model.formatExpr(sourceAst);
 
         const impParts = sourceAst.kind === 'implication'
@@ -1508,9 +1521,9 @@ Object.assign(Controller, {
         const pending = this.pendingEtchPick;
         if (!pending) return;
 
+        const trimmed = pending.useName ? (pending.customName || '').trim() : '';
         let res;
         if (pending.useName) {
-            const trimmed = (pending.customName || '').trim();
             const check = Model.validateDefinitionName(trimmed);
             if (!check.ok) {
                 View.showEtchPickModal(pending, true);
@@ -1530,7 +1543,7 @@ Object.assign(Controller, {
         }
 
         Model.recordSpellUse('etch');
-        if (useName && trimmed) {
+        if (pending.useName && trimmed) {
             this.appendProofLogStep([
                 { text: 'Let ' },
                 { expr: trimmed },
@@ -1899,63 +1912,120 @@ Object.assign(Controller, {
         this.syncPotionNamesLegendState();
     },
 
-    handleSubstitutePropClick(itemId) {
+    handleSubstitutePropClick(itemId, ev = null) {
         const item = Model.findItemById(itemId);
         if (!item) return;
-    
+
         const subState = Model.state.substituteState;
         if (!subState) {
             const rule = Model.getSubstituteRule(item.expr);
             if (!rule) {
-                View.setHintText('First select an equivalence (A ⇔ B) or equality (x = y) to rewrite with.');
+                View.setHintText('First select an equivalence (A ⇔ B) on the floor or in your Grimoire.');
                 return;
             }
             Model.state.substituteState = {
+                sourceKind: 'floor',
                 sourceItemId: item.id,
+                potionId: null,
                 lhs: rule.lhs,
                 rhs: rule.rhs,
                 domain: rule.domain,
-                reversed: false,
-                selective: true
+                isPattern: false,
+                canForward: true,
+                canBackward: true,
+                reversed: false
             };
             View.clearHint();
-            View.renderSubstituteToolbar();
             View.refreshSubstituteTargets();
             return;
         }
-    
-        // Clicking the chosen source card again flips rewrite direction
-        if (subState.sourceItemId === item.id) {
-            this.flipSubstituteDirection();
+
+        // Clicking the selected source card (outside the ⇒/⇐ pill) deselects it
+        if (subState.sourceKind === 'floor' && subState.sourceItemId === item.id) {
+            Model.state.substituteState = null;
+            View.refreshSubstituteTargets();
             return;
         }
-    
-        this.applySubstituteToTarget({ kind: 'item', itemId: item.id });
+
+        const subEl = ev?.target?.closest?.('.sub-pickable, .sub-scope') || null;
+        const path = subEl ? (subEl.dataset.subPath || '') : '';
+
+        // Clicking another equivalence switches source unless the user explicitly clicked a match/scope inside it
+        const otherRule = Model.getSubstituteRule(item.expr);
+        if (otherRule && !subEl) {
+            Model.state.substituteState = {
+                sourceKind: 'floor',
+                sourceItemId: item.id,
+                potionId: null,
+                lhs: otherRule.lhs,
+                rhs: otherRule.rhs,
+                domain: otherRule.domain,
+                isPattern: false,
+                canForward: true,
+                canBackward: true,
+                reversed: false
+            };
+            View.clearHint();
+            View.refreshSubstituteTargets();
+            return;
+        }
+
+        this.applySubstituteToTarget({ kind: 'item', itemId: item.id, path });
     },
-    
+
+    selectSubstitutePotion(potionId) {
+        const subState = Model.state.substituteState;
+        if (subState?.sourceKind === 'potion' && subState.potionId === potionId) {
+            Model.state.substituteState = null;
+            View.refreshSubstituteTargets();
+            return;
+        }
+        const rule = Model.getIdentityPotionRule(potionId);
+        if (!rule) {
+            View.setHintText('Only premise-free equivalences (A ⇔ B) can be channeled with Substitute.');
+            return;
+        }
+        const matchInfo = Model.getMatchingIdentityPotions().find(m => m.potionId === potionId);
+        const reversed = matchInfo ? matchInfo.defaultReversed : (!rule.canForward && rule.canBackward);
+        Model.state.substituteState = {
+            sourceKind: 'potion',
+            sourceItemId: null,
+            potionId,
+            lhs: rule.lhs,
+            rhs: rule.rhs,
+            domain: rule.domain,
+            isPattern: true,
+            canForward: rule.canForward,
+            canBackward: rule.canBackward,
+            reversed
+        };
+        View.clearHint();
+        View.refreshSubstituteTargets();
+    },
+
+    handleSubstituteDirClick(ev) {
+        if (ev) ev.stopPropagation();
+        this.flipSubstituteDirection();
+    },
+
     flipSubstituteDirection() {
         const subState = Model.state.substituteState;
         if (!subState) return;
-        subState.reversed = !subState.reversed;
-        View.renderSubstituteToolbar();
+        const nextReversed = !subState.reversed;
+        if (nextReversed && subState.canBackward === false) return;
+        if (!nextReversed && subState.canForward === false) return;
+        subState.reversed = nextReversed;
         View.refreshSubstituteTargets();
     },
-    
-    toggleSubstituteSelective() {
-        const subState = Model.state.substituteState;
-        if (!subState) return;
-        subState.selective = !subState.selective;
-        View.renderSubstituteToolbar();
-    },
-    
+
     applySubstituteToTarget(target) {
         const subState = Model.state.substituteState;
         const dir = Model.getActiveSubstituteDirection(subState);
         if (!subState || !dir) return;
-    
+
         const topFrame = Model.state.proofStack[Model.state.proofStack.length - 1];
         let targetAst = null;
-    
+
         if (target.kind === 'item') {
             const item = Model.findItemById(target.itemId);
             if (!item) return;
@@ -1967,17 +2037,34 @@ Object.assign(Controller, {
                 targetAst = Model.parseExpr(topFrame?.goalAst || Model.state.currentGoalAst || Model.state.currentGoal);
             }
         }
-    
-        const occurrences = Model.collectRewriteOccurrences(targetAst, dir);
+
+        const path = target.path || '';
+        const scopeNode = path ? Model.getAstNodeAtPath(targetAst, path) : targetAst;
+        const occurrences = Model.collectRewriteOccurrences(scopeNode, dir);
         if (occurrences.length === 0) {
-            const fromLabel = Model.formatExpr(dir.from);
+            const fromLabel = dir.isPattern
+                ? Model.formatPatternLabel(dir.from, {})
+                : Model.formatExpr(dir.from);
             View.setHintText(`No occurrences of ${fromLabel} found in that target.`);
             return;
         }
-    
-        const commit = (selectedIndices = null) => {
-            const rewrittenAst = Model.rewriteAstOccurrences(targetAst, dir, selectedIndices);
-            const rewrittenStr = Model.formatExpr(rewrittenAst);
+
+        const rewrittenAst = Model.rewriteAstAtPath(targetAst, path, dir);
+        const rewrittenStr = Model.formatExpr(rewrittenAst);
+        Model.recordSpellUse('substitute');
+        if (subState.sourceKind === 'potion') {
+            const def = DATA.POTIONS?.[subState.potionId];
+            const potionName = this.formatPotionLogName?.(def, subState.potionId) || def?.title || subState.potionId;
+            this.appendProofLogStep([
+                { text: 'By ' },
+                { strong: potionName },
+                { text: ', ' },
+                { expr: targetAst },
+                { text: ' can be replaced with ' },
+                { expr: rewrittenAst },
+                { text: '.' }
+            ]);
+        } else {
             this.appendProofLogStep([
                 { text: 'Since ' },
                 { expr: dir.from },
@@ -1989,67 +2076,69 @@ Object.assign(Controller, {
                 { expr: rewrittenAst },
                 { text: '.' }
             ]);
-    
-            if (target.kind === 'item') {
-                const updated = Model.replaceWorkspaceItemExpr(target.itemId, rewrittenAst);
-                const oldEl = document.getElementById(target.itemId);
-                if (updated && oldEl) {
-                    oldEl.outerHTML = View.createDesktopItemHTML(updated);
-                    const newEl = document.getElementById(target.itemId);
-                    if (newEl) View.spawnBrewBubbles(newEl);
-                }
-            } else if (target.kind === 'goal') {
-                if ((topFrame?.kind === 'conjunction' || topFrame?.kind === 'disjunction') && target.subgoalIdx !== null) {
-                    const oldSub = topFrame.goals[target.subgoalIdx];
-                    topFrame.goals[target.subgoalIdx] = rewrittenStr;
-                    if (topFrame.goalAsts) topFrame.goalAsts[target.subgoalIdx] = rewrittenAst;
-                    if (topFrame.solvedGoals?.has(oldSub)) {
-                        topFrame.solvedGoals.delete(oldSub);
-                        topFrame.solvedGoals.add(rewrittenStr);
-                    }
-                    const joinOp = topFrame.kind === 'disjunction' ? ' ∨ ' : ' ∧ ';
-                    topFrame.goal = topFrame.goals
-                        .map(g => Model.formatCompoundSide(g))
-                        .join(joinOp);
-                    Model.state.currentGoal = topFrame.goal;
-                    Model.state.currentGoalAst = Model.parseExpr(topFrame.goal);
-                    if (topFrame.kind === 'disjunction') {
-                        View.renderDisjunctionDoors(topFrame.goals, topFrame.solvedGoals);
-                    } else {
-                        View.updateGoalDisplay(topFrame.goal, topFrame.solvedGoals);
-                    }
-                } else {
-                    Model.state.currentGoal = rewrittenStr;
-                    Model.state.currentGoalAst = rewrittenAst;
-                    if (topFrame) {
-                        if (topFrame.kind === 'implication') topFrame.consequent = rewrittenStr;
-                        else topFrame.goal = rewrittenStr;
-                        topFrame.goalAst = Model.cloneAst(rewrittenAst);
-                    }
-                    View.updateGoalDisplay(rewrittenAst);
-                }
-                const goalEl = document.getElementById('goalDisplay');
-                if (goalEl) View.spawnBrewBubbles(goalEl);
-            }
-    
-            View.clearHint();
-            this.disarmSpell();
-            this.checkGoalSatisfied();
-        };
-    
-        if (subState.selective && occurrences.length > 1) {
-            View.showSubstituteSelectModal({
-                targetAst,
-                dir,
-                occurrences,
-                onConfirm: (chosenSet) => {
-                    if (!chosenSet || chosenSet.size === 0) return;
-                    commit(chosenSet);
-                }
-            });
-            return;
         }
-    
-        commit(null);
+
+        if (target.kind === 'item') {
+            const updated = Model.replaceWorkspaceItemExpr(target.itemId, rewrittenAst);
+            const oldEl = document.getElementById(target.itemId);
+            if (updated && oldEl) {
+                oldEl.outerHTML = View.createDesktopItemHTML(updated);
+                const newEl = document.getElementById(target.itemId);
+                if (newEl) View.spawnBrewBubbles(newEl);
+            }
+        } else if (target.kind === 'goal') {
+            if ((topFrame?.kind === 'conjunction' || topFrame?.kind === 'disjunction') && target.subgoalIdx !== null) {
+                const oldSub = topFrame.goals[target.subgoalIdx];
+                topFrame.goals[target.subgoalIdx] = rewrittenStr;
+                if (topFrame.goalAsts) topFrame.goalAsts[target.subgoalIdx] = rewrittenAst;
+                if (topFrame.solvedGoals?.has(oldSub)) {
+                    topFrame.solvedGoals.delete(oldSub);
+                    topFrame.solvedGoals.add(rewrittenStr);
+                }
+                const joinOp = topFrame.kind === 'disjunction' ? ' ∨ ' : ' ∧ ';
+                topFrame.goal = topFrame.goals
+                    .map(g => Model.formatCompoundSide(g))
+                    .join(joinOp);
+                Model.state.currentGoal = topFrame.goal;
+                Model.state.currentGoalAst = Model.parseExpr(topFrame.goal);
+                if (topFrame.kind === 'disjunction') {
+                    View.renderDisjunctionDoors(topFrame.goals, topFrame.solvedGoals);
+                } else {
+                    View.updateGoalDisplay(topFrame.goal, topFrame.solvedGoals);
+                }
+            } else {
+                Model.state.currentGoal = rewrittenStr;
+                Model.state.currentGoalAst = rewrittenAst;
+                if (topFrame) {
+                    if (topFrame.kind === 'implication') topFrame.consequent = rewrittenStr;
+                    else topFrame.goal = rewrittenStr;
+                    topFrame.goalAst = Model.cloneAst(rewrittenAst);
+                }
+                View.updateGoalDisplay(rewrittenAst);
+            }
+            const goalEl = document.getElementById('goalDisplay');
+            if (goalEl) View.spawnBrewBubbles(goalEl);
+        }
+
+        View.clearHint();
+        View.refreshSubstituteTargets();
+        this.checkGoalSatisfied();
     }
 });
+
+if (typeof document !== 'undefined' && !window.__subEscBound) {
+    window.__subEscBound = true;
+    document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && Model.state.armedSpell === 'substitute') {
+            Controller.disarmSpell();
+        }
+    });
+    document.addEventListener('click', (ev) => {
+        if (Model.state.armedSpell !== 'substitute') return;
+        if (!ev.target.closest('.desktop-space')) return;
+        if (ev.target.closest('.desktop-item, .sub-dir-pill, .sub-pickable, .sub-scope, .goal-display, .subgoal-chip, .potion-card, .spell-btn, button')) {
+            return;
+        }
+        Controller.disarmSpell();
+    });
+}

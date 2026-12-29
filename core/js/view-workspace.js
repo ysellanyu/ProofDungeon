@@ -182,8 +182,11 @@ const View = {
         const derivedCls = item.derived ? ' derived' : '';
         const genericCls = item.generic ? ' generic-hyp' : '';
         const truthCls = this.getTruthConstClass(label);
+        const isSelectedSubSource = Boolean(subState && subState.sourceItemId === item.id && Model.getSubstituteRule(ast));
         const subDir = this.getActiveSubstituteDir();
-        const displayLabel = (this.getActiveClarifyDef() || hasAnyClarification || this.isEtchPickerActive() || (subDir && Model.collectRewriteOccurrences(ast, subDir).length > 0))
+        const displayLabel = isSelectedSubSource
+            ? this.renderSubstituteSourceFormula(ast, subState, toggleFn, hasAnyClarification)
+            : (this.getActiveClarifyDef() || hasAnyClarification || this.isEtchPickerActive() || (subDir && Model.collectRewriteOccurrences(ast, subDir).length > 0))
             ? this.renderSubExprWithClarify(ast, '', 0, toggleFn)
             : (truthCls ? label : this.renderFormulaHTML(ast));
         return `
@@ -303,7 +306,7 @@ const View = {
             ? this.renderSubExprWithClarify(right, 'right', 1, toggleFn, true)
             : (rightTruthCls ? rightStr : this.renderFormulaHTML(right, { nested: true }));
         const leftSlotHTML = isInert
-            ? `<div class="sub-box inert${leftTruthCls}${leftMeta.cls}"
+            ? `<div class="sub-box sub-box-plain inert${leftTruthCls}${leftMeta.cls}"
                     ondragover="Controller.allowInertHover(event)"
                     ondrop="Controller.rejectInertDrop(event, '${id}')">${leftDisplay}${leftMeta.btn}</div>`
             : `<div class="sub-box${leftTruthCls}${leftMeta.cls}" 
@@ -315,8 +318,8 @@ const View = {
                     ondrop="Controller.dropOnSlot(event)">${leftDisplay}${leftMeta.btn}</div>`;
 
         const rightSlotHTML = isInert
-            ? `<div class="sub-box inert${rightTruthCls}${rightMeta.cls}" id="${id}-out">${rightDisplay}${rightMeta.btn}</div>`
-            : `<div class="sub-box${rightTruthCls}${rightMeta.cls}" id="${id}-out">${rightDisplay}${rightMeta.btn}</div>`;
+            ? `<div class="sub-box sub-box-plain inert${rightTruthCls}${rightMeta.cls}" id="${id}-out">${rightDisplay}${rightMeta.btn}</div>`
+            : `<div class="sub-box sub-box-plain${rightTruthCls}${rightMeta.cls}" id="${id}-out">${rightDisplay}${rightMeta.btn}</div>`;
 
         const derivedCls = isDerived && !isInert ? ' derived' : '';
         const containerClass = isInert
@@ -373,9 +376,9 @@ const View = {
                  data-kind="conjunction"
                  data-left="${leftStr}"
                  data-right="${rightStr}">
-                <div class="sub-box inert${leftTruthCls}${leftMeta.cls}" onclick="Controller.handleConjunctionSideClick(event, '${leftStr}', '${id}')">${leftDisplay}${leftMeta.btn}</div>
+                <div class="sub-box sub-box-plain inert${leftTruthCls}${leftMeta.cls}" onclick="Controller.handleConjunctionSideClick(event, '${leftStr}', '${id}')">${leftDisplay}${leftMeta.btn}</div>
                 <span class="arrow-symbol" style="color: #00b894;">∧</span>
-                <div class="sub-box inert${rightTruthCls}${rightMeta.cls}" onclick="Controller.handleConjunctionSideClick(event, '${rightStr}', '${id}')">${rightDisplay}${rightMeta.btn}</div>
+                <div class="sub-box sub-box-plain inert${rightTruthCls}${rightMeta.cls}" onclick="Controller.handleConjunctionSideClick(event, '${rightStr}', '${id}')">${rightDisplay}${rightMeta.btn}</div>
                 ${extraTailHTML}
             </div>
         `;
@@ -407,9 +410,9 @@ const View = {
                  data-kind="disjunction"
                  data-left="${leftStr}"
                  data-right="${rightStr}">
-                <div class="sub-box inert${leftTruthCls}${leftMeta.cls}">${leftDisplay}${leftMeta.btn}</div>
+                <div class="sub-box sub-box-plain inert${leftTruthCls}${leftMeta.cls}">${leftDisplay}${leftMeta.btn}</div>
                 <span class="arrow-symbol" style="color: #fdcb6e;">∨</span>
-                <div class="sub-box inert${rightTruthCls}${rightMeta.cls}">${rightDisplay}${rightMeta.btn}</div>
+                <div class="sub-box sub-box-plain inert${rightTruthCls}${rightMeta.cls}">${rightDisplay}${rightMeta.btn}</div>
                 ${extraTailHTML}
             </div>
         `;
@@ -984,13 +987,36 @@ const View = {
         return subState ? Model.getActiveSubstituteDirection(subState) : null;
     },
 
-    wrapSubstitutePickTarget(html, ast) {
+    renderSubstituteSourceFormula(ast, subState, toggleFn = null, hasAnyClarification = false) {
+        if (!ast || (ast.kind !== 'biimplication' && ast.kind !== 'equality')) {
+            return this.renderFormulaHTML(ast);
+        }
+        const leftHtml = hasAnyClarification
+            ? this.renderSubExprWithClarify(ast.left, 'left', 1, toggleFn, false)
+            : this.renderFormulaHTML(ast.left, { nested: true });
+        const rightHtml = hasAnyClarification
+            ? this.renderSubExprWithClarify(ast.right, 'right', 1, toggleFn, false)
+            : this.renderFormulaHTML(ast.right, { nested: true });
+        const opSym = ast.kind === 'equality' ? '=' : '⇔';
+        const opColor = ast.kind === 'equality' ? '#00cec9' : '#74b9ff';
+        const dirGlyph = subState?.reversed ? '⇐' : '⇒';
+        return `${leftHtml}<span class="sub-op-anchor"><span class="sub-op-sym" style="color:${opColor}">${opSym}</span><button type="button" class="sub-dir-pill" onclick="Controller.handleSubstituteDirClick(event)" title="Click to flip substitution direction">${dirGlyph}</button></span>${rightHtml}`;
+    },
+
+    wrapSubstitutePickTarget(html, ast, path = '') {
         const subDir = this.getActiveSubstituteDir();
-        if (!subDir || !ast || !Model.matchesRewriteTarget(ast, subDir)) return html;
+        if (!subDir || !ast) return html;
         const trimmed = String(html).trim();
         if (trimmed.startsWith('<div ')) return html;
-        const fromStr = Model.formatExpr(subDir.from);
-        const toStr = Model.formatExpr(subDir.to);
+        const isDirectMatch = Model.matchesRewriteTarget(ast, subDir);
+        const hasMatches = isDirectMatch || Model.collectRewriteOccurrences(ast, subDir).length > 0;
+        if (!hasMatches) return html;
+        const fromStr = subDir.isPattern
+            ? Model.formatPatternLabel(subDir.from, {})
+            : Model.formatExpr(subDir.from);
+        const toStr = subDir.isPattern
+            ? Model.formatPatternLabel(subDir.to, {})
+            : Model.formatExpr(subDir.to);
         if (!fromStr) return html;
         const esc = (s) => String(s)
             .replace(/&/g, '&amp;')
@@ -998,10 +1024,18 @@ const View = {
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;');
         const escFrom = esc(fromStr);
-        if (trimmed.startsWith('<span class="sub-pickable"') && trimmed.includes(`data-sub-expr="${escFrom}"`) && trimmed.endsWith('</span>')) {
+        const escTo = esc(toStr);
+        const escPath = esc(path || '');
+        if (isDirectMatch) {
+            if (trimmed.startsWith('<span class="sub-pickable"') && trimmed.includes(`data-sub-path="${escPath}"`) && trimmed.endsWith('</span>')) {
+                return html;
+            }
+            return `<span class="sub-pickable" data-sub-path="${escPath}" data-sub-expr="${escFrom}" title="Click to replace ${escFrom} with ${escTo}">${html}</span>`;
+        }
+        if (trimmed.startsWith('<span class="sub-scope"') && trimmed.includes(`data-sub-path="${escPath}"`) && trimmed.endsWith('</span>')) {
             return html;
         }
-        return `<span class="sub-pickable" data-sub-expr="${escFrom}" title="Click to replace ${escFrom} with ${esc(toStr)}">${html}</span>`;
+        return `<span class="sub-scope" data-sub-path="${escPath}" title="Click to replace matching ${escFrom} inside this expression with ${escTo}">${html}</span>`;
     },
 
     renderSubExprWithClarify(input, pathPrefix = '', parentPrec = 0, toggleFn = null, outerBoxHandled = false) {
@@ -1022,15 +1056,29 @@ const View = {
             const matched = isDirectMatch
                 ? `<span class="clarify-subtarget craft-target" data-clarify-path="${pathPrefix}">${inner}</span>`
                 : inner;
-            const res = this.wrapSubstitutePickTarget(this.wrapEtchPickTarget(matched, ast), ast);
+            const res = this.wrapSubstitutePickTarget(this.wrapEtchPickTarget(matched, ast), ast, pathPrefix);
             return wrapOwnClarifiedBox ? `<span class="formula-subpill${boxCls}">${res}${boxBtn}</span>` : res;
         }
         if (ast.kind === 'atom') {
             const matched = isDirectMatch
                 ? `<span class="clarify-subtarget craft-target" data-clarify-path="${pathPrefix}">${ast.name}</span>`
                 : ast.name;
-            const res = this.wrapSubstitutePickTarget(this.wrapEtchPickTarget(matched, ast), ast);
+            const res = this.wrapSubstitutePickTarget(this.wrapEtchPickTarget(matched, ast), ast, pathPrefix);
             return wrapOwnClarifiedBox ? `<span class="formula-subpill${boxCls}">${res}${boxBtn}</span>` : res;
+        }
+        if (this.astRenderers?.[ast.kind]?.formula) {
+            const isNested = parentPrec > 0;
+            const rendered = this.astRenderers[ast.kind].formula(ast, {
+                nested: isNested && !wrapOwnClarifiedBox,
+                pathPrefix
+            });
+            const wrapped = wrapOwnClarifiedBox
+                ? `<span class="formula-subpill${boxCls}">${rendered}${boxBtn}</span>`
+                : rendered;
+            const matched = isDirectMatch
+                ? `<span class="clarify-subtarget craft-target" data-clarify-path="${pathPrefix}">${wrapped}</span>`
+                : wrapped;
+            return this.wrapSubstitutePickTarget(this.wrapEtchPickTarget(matched, ast), ast, pathPrefix);
         }
 
         const isNested = parentPrec > 0;
@@ -1068,7 +1116,7 @@ const View = {
         const matched = isDirectMatch
             ? `<span class="clarify-subtarget craft-target" data-clarify-path="${pathPrefix}">${html}</span>`
             : html;
-        return this.wrapSubstitutePickTarget(this.wrapEtchPickTarget(matched, ast), ast);
+        return this.wrapSubstitutePickTarget(this.wrapEtchPickTarget(matched, ast), ast, pathPrefix);
     },
 
     spawnBrewBubbles(targetEl) {

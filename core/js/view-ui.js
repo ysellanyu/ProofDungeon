@@ -617,7 +617,7 @@ Object.assign(View, {
         document.querySelectorAll('.desktop-space .desktop-item').forEach(box => {
             const item = Model.findItemById(box.dataset.itemId);
             if (!item) return;
-            const isSubSource = isSubArmed && !subState && Boolean(Model.getSubstituteRule(item.expr));
+            const isSubSource = isSubArmed && (!subState || subState.sourceItemId !== item.id) && Boolean(Model.getSubstituteRule(item.expr));
             const isSubSelected = Boolean(subState && subState.sourceItemId === item.id);
             const isSubTarget = Boolean(
                 subState &&
@@ -897,6 +897,51 @@ Object.assign(View, {
         }
     },
 
+    renderFolderBreadcrumbHTML({ kind, activeFolder, allTabs, isUnread, onBackFn }) {
+        const activeLabel = DATA.DUNGEONS[activeFolder]?.shortTitle || `Ch. ${activeFolder}`;
+        const hasOtherUnread = allTabs.some(dId => dId !== activeFolder && isUnread?.(dId));
+        return `
+            <button type="button"
+                    class="folder-nav-back ${kind}-folder-nav${hasOtherUnread ? ' has-unread' : ''}"
+                    onclick="${onBackFn}"
+                    title="Back to all chapters">
+                <span class="folder-nav-chevron">‹</span>
+                <span class="folder-nav-current-label">📂 ${activeLabel}</span>
+            </button>
+        `;
+    },
+
+    renderFolderDirectoryHTML({ kind, currentDungeon, allTabs, isUnread, onSelectFn }) {
+        const rowsHTML = allTabs.map(dId => {
+            const label = DATA.DUNGEONS[dId]?.shortTitle || `Ch. ${dId}`;
+            const isCurrent = Number(dId) === Number(currentDungeon);
+            const unreadCls = isUnread?.(dId) ? ' has-unread' : '';
+            return `
+                <button type="button"
+                        class="folder-dir-item${isCurrent ? ' current' : ''}${unreadCls}"
+                        onclick="${onSelectFn}(${dId})">
+                    <span class="folder-dir-name">📁 ${label}</span>
+                    <span class="folder-dir-arrow">›</span>
+                </button>
+            `;
+        }).join('');
+
+        return `
+            <div class="folder-dir-list ${kind}-folder-dir">
+                <div class="folder-dir-header">Chapters</div>
+                ${rowsHTML}
+            </div>
+        `;
+    },
+
+    openCodexFolder(dungeonId = 'root') {
+        Model.state.activeCodexFolder = dungeonId;
+        this._selectedCodexItem = null;
+        const popover = document.getElementById('codexPopover');
+        if (popover) popover.classList.add('hidden');
+        this.renderCodexSidebar();
+    },
+
     renderCodexSidebar() {
         const sidebar = document.getElementById('grimoireSidebar');
         const codexSlots = document.getElementById('codexSlots');
@@ -910,11 +955,72 @@ Object.assign(View, {
             sidebar.appendChild(popover);
         }
 
+        const currentDungeon = Model.state.currentDungeon || 1;
+        const folderCounts = new Map();
+        const folderUnread = new Set();
+
+        const recordEntryFolder = (dId, unlockedItem) => {
+            if (!unlockedItem) return;
+            const key = Number(dId || 1);
+            folderCounts.set(key, (folderCounts.get(key) || 0) + 1);
+            if (unlockedItem.unread) folderUnread.add(key);
+        };
+
+        DATA.CODEX_CATEGORIES.forEach(cat => {
+            (DATA.CODEX[cat.id] || []).forEach(base => {
+                const baseDungeon = base.dungeon ?? 1;
+                if (Array.isArray(base.subcases)) {
+                    recordEntryFolder(baseDungeon, Model.state.unlockedCodex.get(base.id));
+                    base.subcases.forEach(s => {
+                        recordEntryFolder(s.dungeon ?? baseDungeon, Model.state.unlockedCodex.get(s.id));
+                    });
+                } else {
+                    recordEntryFolder(baseDungeon, Model.state.unlockedCodex.get(base.id));
+                }
+            });
+        });
+
+        const folderIds = [...folderCounts.keys()].sort((a, b) => b - a);
+        const registeredPrev = Object.keys(DATA.DUNGEONS || {})
+            .map(Number)
+            .filter(dId => Number.isFinite(dId) && dId <= Number(currentDungeon));
+        const allTabs = Array.from(new Set([Number(currentDungeon), ...registeredPrev, ...folderIds])).sort((a, b) => b - a);
+        const rawActive = Model.state.activeCodexFolder ?? currentDungeon;
+        const hasMultipleFolders = allTabs.length > 1 || Number(currentDungeon) > 1;
+
+        if (hasMultipleFolders && rawActive === 'root') {
+            codexSlots.innerHTML = this.renderFolderDirectoryHTML({
+                kind: 'codex',
+                currentDungeon,
+                allTabs,
+                isUnread: (dId) => folderUnread.has(dId),
+                onSelectFn: 'View.openCodexFolder'
+            });
+            this.updateCodexBadge();
+            this.switchSidebarTab(this._sidebarTab || 'grimoire');
+            return;
+        }
+
+        const activeFolder = Number(rawActive === 'root' ? currentDungeon : rawActive);
+
+        let folderBarHTML = '';
+        if (hasMultipleFolders) {
+            folderBarHTML = this.renderFolderBreadcrumbHTML({
+                kind: 'codex',
+                activeFolder,
+                allTabs,
+                isUnread: (dId) => folderUnread.has(dId),
+                onBackFn: "View.openCodexFolder('root')"
+            });
+        }
+
         const sectionsHTML = DATA.CODEX_CATEGORIES.map(cat => {
             const blocks = (DATA.CODEX[cat.id] || []).map(base => {
+                const baseDungeon = Number(base.dungeon ?? 1);
                 if (Array.isArray(base.subcases)) {
-                    const parentItem = Model.state.unlockedCodex.get(base.id);
+                    const parentItem = baseDungeon === activeFolder ? Model.state.unlockedCodex.get(base.id) : null;
                     const unlockedSubs = base.subcases
+                        .filter(s => Number(s.dungeon ?? baseDungeon) === activeFolder)
                         .map(s => Model.state.unlockedCodex.get(s.id))
                         .filter(Boolean);
                     if (parentItem) {
@@ -954,6 +1060,7 @@ Object.assign(View, {
                         </div>
                     `;
                 }
+                if (baseDungeon !== activeFolder) return '';
                 const item = Model.state.unlockedCodex.get(base.id);
                 if (!item) return '';
                 const isSelected =
@@ -974,7 +1081,11 @@ Object.assign(View, {
             `;
         }).join('');
 
-        codexSlots.innerHTML = sectionsHTML || `<div class="codex-empty-msg">The Field Guide is empty.</div>`;
+        const emptyMsg = folderBarHTML
+            ? `<div class="codex-empty-msg">No Field Guide entries in this chapter yet.</div>`
+            : `<div class="codex-empty-msg">The Field Guide is empty.</div>`;
+
+        codexSlots.innerHTML = `${folderBarHTML}${sectionsHTML || emptyMsg}`;
         this.updateCodexBadge();
         this.switchSidebarTab(this._sidebarTab || 'grimoire');
     },
@@ -1096,6 +1207,10 @@ Object.assign(View, {
             });
             modal.remove();
 
+            const firstDungeon = items[0]?.entry?.dungeon;
+            if (firstDungeon != null) {
+                Model.state.activeCodexFolder = firstDungeon;
+            }
             this.renderCodexSidebar();
             const fallbackBtn = document.getElementById('tabCodexBtn');
             let animated = 0;
@@ -1551,105 +1666,96 @@ Object.assign(View, {
             if (desktop) this.renderWorkspaceItems(desktop, Model.getActiveItems(), { preservePositions: true });
         }
         if (!subDir && container) {
-            Array.from(container.querySelectorAll('.sub-pickable')).reverse().forEach(el => {
+            Array.from(container.querySelectorAll('.sub-pickable, .sub-scope')).reverse().forEach(el => {
                 el.replaceWith(...el.childNodes);
             });
         }
+        this.refreshSubstituteGrimoire();
         this.updateSpellAvailability();
     },
-    renderSubstituteToolbar() {
-        const container = document.getElementById('gameContainer');
-        const subState = Model.state.substituteState;
-        const dir = Model.getActiveSubstituteDirection(subState);
-        if (!container || !subState || !dir) return;
-    
-        let bar = document.getElementById('substituteToolbar');
-        if (!bar) {
-            bar = document.createElement('div');
-            bar.id = 'substituteToolbar';
-            bar.className = 'substitute-toolbar pop-anim';
-            container.appendChild(bar);
-        }
-    
-        const fromStr = Model.formatExpr(dir.from);
-        const toStr = Model.formatExpr(dir.to);
-        const modeLabel = subState.selective ? 'Mode: Select' : 'Mode: All';
-    
-        bar.innerHTML = `
-            <span class="sub-rule-preview"><code>${fromStr}</code> ⟹ <code>${toStr}</code></span>
-            <button type="button" class="sub-tool-btn" onclick="Controller.flipSubstituteDirection()" title="Reverse rewrite direction">⇄ Flip</button>
-            <button type="button" class="sub-tool-btn${subState.selective ? ' active' : ''}" onclick="Controller.toggleSubstituteSelective()" title="Choose specific occurrences">${modeLabel}</button>
-            <button type="button" class="sub-tool-close" onclick="Controller.disarmSpell()" title="Cancel">×</button>
-        `;
-    },
-    
-    showSubstituteSelectModal({ targetAst, dir, occurrences, onConfirm }) {
-        document.getElementById('substituteSelectModal')?.remove();
-        const selected = new Set();
-        const fromStr = Model.formatExpr(dir.from);
-        const toStr = Model.formatExpr(dir.to);
-    
-        // Render target formula with interactive badges at each matching occurrence index
-        const counter = { next: 0 };
-        const renderInteractive = (ast) => {
-            if (Model.matchesRewriteTarget(ast, dir)) {
-                const idx = counter.next++;
-                const isOn = selected.has(idx);
-                const label = isOn ? toStr : fromStr;
-                return `<button type="button" class="sub-occ-chip${isOn ? ' selected' : ''}" data-occ-idx="${idx}">${label}</button>`;
-            }
-            if (ast.kind === 'negation') return `¬(${renderInteractive(ast.operand)})`;
-            if (ast.kind === 'implication') return `(${renderInteractive(ast.left)} → ${renderInteractive(ast.right)})`;
-            if (ast.kind === 'conjunction') return `(${renderInteractive(ast.left)} ∧ ${renderInteractive(ast.right)})`;
-            if (ast.kind === 'disjunction') return `(${renderInteractive(ast.left)} ∨ ${renderInteractive(ast.right)})`;
-            if (ast.kind === 'biimplication') return `(${renderInteractive(ast.left)} ⇔ ${renderInteractive(ast.right)})`;
-            if (typeof View.renderCustomInteractiveSubstitute === 'function') {
-                return View.renderCustomInteractiveSubstitute(ast, renderInteractive);
-            }
-            return Model.formatExpr(ast);
-        };
-    
-        const modal = document.createElement('div');
-        modal.id = 'substituteSelectModal';
-        modal.className = 'modal-backdrop';
-        const refreshModal = () => {
-            counter.next = 0;
-            const allSelected = selected.size === occurrences.length;
-            modal.innerHTML = `
-                <div class="modal-card sub-select-card pop-anim">
-                    <h3>Select Occurrences to Rewrite</h3>
-                    <p>Click specific instance(s) of <code>${fromStr}</code> to replace with <code>${toStr}</code>:</p>
-                    <div class="sub-select-preview">${renderInteractive(targetAst)}</div>
-                    <div class="modal-actions">
-                        <button type="button" class="btn-secondary" id="subOccCancel">Cancel</button>
-                        <button type="button" class="btn-secondary" id="subOccToggleAll">${allSelected ? 'Clear All' : 'Select All'}</button>
-                        <button type="button" class="btn-primary" id="subOccApply"${selected.size === 0 ? ' disabled' : ''}>Apply (${selected.size})</button>
-                    </div>
-                </div>
-            `;
-            modal.querySelectorAll('.sub-occ-chip').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    const idx = Number(btn.dataset.occIdx);
-                    if (selected.has(idx)) selected.delete(idx);
-                    else selected.add(idx);
-                    refreshModal();
+
+    refreshSubstituteGrimoire() {
+        const slots = document.getElementById('potionSlots');
+        if (!slots) return;
+
+        const isSubArmed = Model.state.armedSpell === 'substitute' && !Model.isSpellDisabled('substitute');
+        const enabled = isSubArmed && Model.isGrimoireSubstituteEnabled?.();
+
+        // Clear previous divider and direction pills
+        document.getElementById('subGrimoireDivider')?.remove();
+        slots.querySelectorAll('.sub-grimoire-dir-pill').forEach(btn => btn.remove());
+
+        const cards = Array.from(slots.querySelectorAll('.potion-card[data-potion]'));
+        if (!enabled) {
+            slots.classList.remove('sub-grimoire-active');
+            cards.forEach(card => {
+                card.classList.remove('sub-grimoire-match', 'sub-grimoire-selected', 'sub-grimoire-dimmed');
+            });
+            if (Array.isArray(this._subSavedPotionOrder) && this._subSavedPotionOrder.length > 0) {
+                const byId = new Map(cards.map(c => [c.dataset.potion, c]));
+                this._subSavedPotionOrder.forEach(id => {
+                    const c = byId.get(id);
+                    if (c) slots.appendChild(c);
                 });
-            });
-            modal.querySelector('#subOccCancel')?.addEventListener('click', () => modal.remove());
-            modal.querySelector('#subOccToggleAll')?.addEventListener('click', () => {
-                if (allSelected) selected.clear();
-                else occurrences.forEach(o => selected.add(o.index));
-                refreshModal();
-            });
-            modal.querySelector('#subOccApply')?.addEventListener('click', () => {
-                modal.remove();
-                onConfirm(selected);
-            });
-        };
-        document.body.appendChild(modal);
-        refreshModal();
+                this._subSavedPotionOrder = null;
+            }
+            return;
+        }
+
+        if (!this._subSavedPotionOrder) {
+            this._subSavedPotionOrder = cards.map(c => c.dataset.potion);
+        }
+        slots.classList.add('sub-grimoire-active');
+
+        const subState = Model.state.substituteState;
+        const selectedPotionId = subState?.sourceKind === 'potion' ? subState.potionId : null;
+        const matchingIds = new Set(Model.getMatchingIdentityPotions().map(m => m.potionId));
+
+        const selectedCards = [];
+        const matchingCards = [];
+        const otherCards = [];
+
+        cards.forEach(card => {
+            const id = card.dataset.potion;
+            const isSelected = id === selectedPotionId;
+            const isMatch = matchingIds.has(id);
+            card.classList.toggle('sub-grimoire-selected', isSelected);
+            card.classList.toggle('sub-grimoire-match', !isSelected && isMatch);
+            card.classList.toggle('sub-grimoire-dimmed', !isSelected && !isMatch);
+
+            if (isSelected) selectedCards.push(card);
+            else if (isMatch) matchingCards.push(card);
+            else otherCards.push(card);
+        });
+
+        const floated = [...selectedCards, ...matchingCards];
+        floated.forEach(c => slots.appendChild(c));
+        if (floated.length > 0 && otherCards.length > 0) {
+            const divider = document.createElement('div');
+            divider.id = 'subGrimoireDivider';
+            divider.className = 'sub-grimoire-divider';
+            divider.innerHTML = '<span>Other Potions</span>';
+            slots.appendChild(divider);
+        }
+        otherCards.forEach(c => slots.appendChild(c));
+
+        if (selectedCards.length > 0 && subState) {
+            const card = selectedCards[0];
+            const canFlip = Boolean(subState.canForward && subState.canBackward);
+            const dirGlyph = subState.reversed ? '⇐' : '⇒';
+            const pill = document.createElement('button');
+            pill.type = 'button';
+            pill.className = `sub-dir-pill sub-grimoire-dir-pill${canFlip ? '' : ' sub-dir-locked'}`;
+            pill.textContent = dirGlyph;
+            pill.disabled = !canFlip;
+            pill.title = canFlip
+                ? 'Click to flip substitution direction'
+                : 'Only this rewrite direction is valid (unbound wildcard in reverse)';
+            pill.onclick = (ev) => Controller.handleSubstituteDirClick(ev);
+            card.appendChild(pill);
+        }
     },
-    
+
     dismissSubstituteUI() {
         document.getElementById('substituteToolbar')?.remove();
         document.getElementById('substituteSelectModal')?.remove();

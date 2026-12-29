@@ -26,6 +26,14 @@ Object.assign(View, {
             const inner = this.renderGoalTokensHTML(ast.operand, pathPrefix ? `${pathPrefix}.operand` : 'operand', true, toggleFn, false);
             const content = `<span class="goal-op goal-op-neg">¬</span>${inner}`;
             innerHTML = (nested || wrapOwnClarifiedBox) ? `<span class="formula-subpill${boxCls}">${content}${boxBtn}</span>` : content;
+        } else if (this.astRenderers?.[ast.kind]?.formula) {
+            const rendered = this.astRenderers[ast.kind].formula(ast, {
+                nested: nested && !wrapOwnClarifiedBox,
+                pathPrefix
+            });
+            innerHTML = wrapOwnClarifiedBox
+                ? `<span class="formula-subpill${boxCls}">${rendered}${boxBtn}</span>`
+                : rendered;
         } else {
             const op = ast.kind === 'biimplication'
                 ? '⇔'
@@ -47,7 +55,7 @@ Object.assign(View, {
             innerHTML = (nested || wrapOwnClarifiedBox) ? `<span class="formula-subpill${boxCls}">${content}${boxBtn}</span>` : content;
         }
 
-        const pickedHTML = this.wrapSubstitutePickTarget(this.wrapEtchPickTarget(innerHTML, ast), ast);
+        const pickedHTML = this.wrapSubstitutePickTarget(this.wrapEtchPickTarget(innerHTML, ast), ast, pathPrefix);
         if (isDirectMatch && pathPrefix) {
             return `<span class="clarify-subtarget craft-target" data-clarify-path="${pathPrefix}">${pickedHTML}</span>`;
         }
@@ -302,6 +310,7 @@ Object.assign(View, {
         tray.className = 'bezel-tray';
 
         items.forEach((item, idx) => {
+            if (item.imported) return;
             const wrapper = document.createElement('div');
             const ast = Model.parseExpr(item.expr);
             const itemLocked = allBezelLocked || Boolean(item.bezelLocked);

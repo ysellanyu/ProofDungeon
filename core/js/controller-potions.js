@@ -126,14 +126,22 @@ Object.assign(Controller, {
     // --- Potions & Cauldron ---,
 
     deployPotion(potionId) {
-        if (!Model.canUseCauldron()) {
-            return;
-        }
         const inertPotions = Model.getLevel().inertPotions || [];
         if (inertPotions.includes(potionId)) {
             return;
         }
         if (!Model.state.activePotions.has(potionId)) return;
+        if (
+            Model.state.armedSpell === 'substitute' &&
+            !Model.isSpellDisabled('substitute') &&
+            Model.isGrimoireSubstituteEnabled?.()
+        ) {
+            this.selectSubstitutePotion(potionId);
+            return;
+        }
+        if (!Model.canUseCauldron()) {
+            return;
+        }
 
         if (Model.state.activeDeployedPotion) this.resetDeployedPotion();
 

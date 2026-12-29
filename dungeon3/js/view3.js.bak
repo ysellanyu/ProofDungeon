@@ -1,0 +1,690 @@
+/**
+ * Dungeon 3: Euclidean Geometry — View Extensions
+ */
+const View3 = {
+    init() {
+        if (this._initialized) return;
+        this._initialized = true;
+        this.installViewHooks();
+    },
+
+    esc(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    },
+
+    renderPointChip(name) {
+        return `<span class="geo-pt-inline">${this.esc(name)}</span>`;
+    },
+
+    renderPointVar(v, isConclusion = false, isBrew = false) {
+        if (!isBrew) return `<span class="geo-mini-var">?${this.esc(v)}</span>`;
+        const dropAttrs = isConclusion
+            ? `class="schema-var conclusion-var-slot geo-var-slot"
+               ondragover="Controller3.allowPointDrop(event)"
+               ondragleave="Controller.leaveContainer(event)"
+               ondrop="Controller3.dropPointOnConclusionVar(event, '${this.esc(v)}')"`
+            : `class="schema-var geo-var-slot"`;
+        return `<span ${dropAttrs} data-var="${this.esc(v)}">?${this.esc(v)}</span>`;
+    },
+
+    renderLenTermHTML(t, { isPattern = false, isConclusion = false, isBrew = false } = {}) {
+        if (!t) return '';
+        if (t.kind === 'geo_zero') return `<span class="geo-zero">0</span>`;
+        if (t.kind === 'geo_seg') {
+            const a = isPattern ? this.renderPointVar(t.a, isConclusion, isBrew) : this.renderPointChip(t.a);
+            const b = isPattern ? this.renderPointVar(t.b, isConclusion, isBrew) : this.renderPointChip(t.b);
+            return `<span class="geo-seg">|${a}${b}|</span>`;
+        }
+        if (t.kind === 'geo_add') {
+            return `${this.renderLenTermHTML(t.left, { isPattern, isConclusion, isBrew })}<span class="geo-op">+</span>${this.renderLenTermHTML(t.right, { isPattern, isConclusion, isBrew })}`;
+        }
+        return this.esc(t);
+    },
+
+    formatLenTermPattern(t) {
+        if (!t) return '';
+        if (t.kind === 'geo_zero') return '0';
+        if (t.kind === 'geo_seg') return `|?${t.a}?${t.b}|`;
+        if (t.kind === 'geo_add') return `${this.formatLenTermPattern(t.left)} + ${this.formatLenTermPattern(t.right)}`;
+        return String(t);
+    },
+
+    createGeoCardHTML(item, innerHTML, extraCls = '') {
+        const ast = Model.buildDisplayedAst(Model.parseExpr(item.expr));
+        const x = item.x ?? 20;
+        const y = item.y ?? 20;
+        const derivedCls = item.derived ? ' derived' : '';
+        const label = Model.formatExpr(ast);
+
+        return `
+            <div class="prop-box geo-card ${extraCls} desktop-item${derivedCls} pop-anim"
+                 style="left: ${x}px; top: ${y}px;"
+                 draggable="true"
+                 ondragstart="Controller.drag(event)"
+                 onclick="Controller3.handleGeoCardClick(event, '${item.id}')"
+                 id="${item.id}"
+                 data-item-id="${item.id}"
+                 data-value="${this.esc(label)}"
+                 data-kind="${ast.kind}">
+                ${innerHTML}
+            </div>
+        `;
+    },
+
+    renderGeoGoalHTML(ast) {
+        return `
+            <div class="goal-label geo-goal-label"
+                 id="goalText"
+                 ondragover="Controller3.allowPointDrop(event)"
+                 ondrop="Controller3.dropPointOnGoal(event)">
+                ${View.renderFormulaHTML(ast, { nested: false })}
+            </div>
+        `;
+    },
+
+    /* ---------------- Live SVG Blueprint Preview ---------------- */
+
+    computeBlueprintLayout(graph) {
+        const W = 240, H = 132, PAD_X = 28;
+        const reps = [...graph.groups.keys()];
+        const pos = new Map();
+        if (!reps.length) return { W, H, pos, chains: [] };
+
+        // Walk connected components of the Betweenness graph into ordered chains
+        const visited = new Set();
+        const chains = [];
+        const freeNodes = [];
+
+        reps.forEach(r => {
+            const deg = graph.edges.get(r)?.size || 0;
+            if (deg === 0) {
+                freeNodes.push(r);
+                visited.add(r);
+            }
+        });
+
+        // Start chains from degree-1 endpoints first, then any remaining cycle/branch nodes
+        const orderedStarts = [
+            ...reps.filter(r => !visited.has(r) && (graph.edges.get(r)?.size || 0) === 1),
+            ...reps.filter(r => !visited.has(r))
+        ];
+
+        orderedStarts.forEach(start => {
+            if (visited.has(start)) return;
+            const chain = [];
+            let curr = start;
+            let prev = null;
+            while (curr && !visited.has(curr)) {
+                visited.add(curr);
+                chain.push(curr);
+                const neighbors = [...(graph.edges.get(curr) || [])].filter(n => n !== prev && !visited.has(n));
+                prev = curr;
+                curr = neighbors[0] || null;
+            }
+            if (chain.length) chains.push(chain);
+        });
+
+        // Place each chain on its own horizontal track
+        const trackCount = chains.length + (freeNodes.length ? 1 : 0);
+        const trackY = (idx) => {
+            if (trackCount === 1) return H * 0.52;
+            const top = 34, bot = H - 28;
+            return top + (idx / (trackCount - 1)) * (bot - top);
+        };
+
+        chains.forEach((chain, ci) => {
+            const y = trackY(ci);
+            const span = W - PAD_X * 2;
+            chain.forEach((rep, i) => {
+                const x = chain.length === 1 ? W / 2 : PAD_X + (i / (chain.length - 1)) * span;
+                pos.set(rep, { x, y, free: false });
+            });
+        });
+
+        if (freeNodes.length) {
+            const y = chains.length ? trackY(chains.length) : H * 0.52;
+            const span = W - PAD_X * 2;
+            freeNodes.forEach((rep, i) => {
+                const x = freeNodes.length === 1
+                    ? W / 2
+                    : PAD_X + (i / (freeNodes.length - 1)) * span;
+                // Slight stagger so free points don't look artificially collinear
+                const stagger = freeNodes.length >= 3 && i % 2 === 1 ? -10 : 0;
+                pos.set(rep, { x, y: y + stagger, free: true });
+            });
+        }
+
+        return { W, H, pos, chains };
+    },
+
+    renderBlueprintSVG(graph) {
+        const { W, H, pos } = this.computeBlueprintLayout(graph);
+        if (!graph.points.length) {
+            return `<svg class="geo-bp-svg" viewBox="0 0 ${W} ${H}">
+                <text x="${W / 2}" y="${H / 2 + 4}" text-anchor="middle" class="geo-bp-empty">Empty — click ⤢ Dive to instantiate</text>
+            </svg>`;
+        }
+
+        const segLines = [];
+        const drawnEdges = new Set();
+
+        // Certified Betweenness segments
+        graph.betweens.forEach(({ a, b, c }) => {
+            [[a, b], [b, c]].forEach(([u, v]) => {
+                const ru = graph.find(u), rv = graph.find(v);
+                const key = ru < rv ? `${ru}|${rv}` : `${rv}|${ru}`;
+                if (drawnEdges.has(key)) return;
+                drawnEdges.add(key);
+                const p1 = pos.get(ru), p2 = pos.get(rv);
+                if (!p1 || !p2) return;
+                segLines.push(
+                    `<line class="geo-bp-seg" data-pts="${this.esc(ru)},${this.esc(rv)}" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" />`
+                );
+            });
+        });
+
+        // Collinear (dashed) overlays
+        graph.collinearTriples.forEach(([a, b, c]) => {
+            const pts = [a, b, c].map(p => pos.get(graph.find(p))).filter(Boolean);
+            if (pts.length === 3) {
+                segLines.push(
+                    `<polyline class="geo-bp-collinear" points="${pts.map(p => `${p.x},${p.y}`).join(' ')}" />`
+                );
+            }
+        });
+
+        // Point nodes
+        const nodesHTML = [...graph.groups.entries()].map(([rep, members]) => {
+            const p = pos.get(rep);
+            if (!p) return '';
+            const label = members.join('=');
+            const cls = p.free ? 'geo-bp-node free' : 'geo-bp-node';
+            return `
+                <g class="${cls}" data-rep="${this.esc(rep)}" data-members="${this.esc(members.join(','))}">
+                    <circle cx="${p.x}" cy="${p.y}" r="5.5" />
+                    <text x="${p.x}" y="${p.y - 10}" text-anchor="middle">${this.esc(label)}</text>
+                </g>
+            `;
+        }).join('');
+
+        // Compact length-fact pill if any |AB| = ... exist
+        const lenBadge = graph.lenEqs.length
+            ? `<text x="8" y="${H - 8}" class="geo-bp-len-badge">📏 ${graph.lenEqs.length} length fact${graph.lenEqs.length > 1 ? 's' : ''}</text>`
+            : '';
+
+        return `
+            <svg class="geo-bp-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <pattern id="geoBpGrid" width="16" height="16" patternUnits="userSpaceOnUse">
+                        <path d="M 16 0 L 0 0 0 16" fill="none" stroke="rgba(116,185,255,0.09)" stroke-width="0.7" />
+                    </pattern>
+                </defs>
+                <rect width="${W}" height="${H}" fill="url(#geoBpGrid)" />
+                <g class="geo-bp-edges">${segLines.join('')}</g>
+                <g class="geo-bp-nodes">${nodesHTML}</g>
+                ${lenBadge}
+            </svg>
+        `;
+    },
+
+    mountOrUpdateBlueprint(branchIdx = null) {
+        if (!Model3.isActive()) {
+            document.getElementById('geoBlueprintPanel')?.remove();
+            return;
+        }
+        const rightCol = document.getElementById('rightGoalColumn');
+        if (!rightCol) return;
+
+        let panel = document.getElementById('geoBlueprintPanel');
+        if (!panel) {
+            panel = document.createElement('div');
+            panel.id = 'geoBlueprintPanel';
+            panel.className = 'geo-blueprint-panel';
+            panel.innerHTML = `
+                <div class="geo-bp-header">
+                    <span class="geo-bp-title">📐 BLUEPRINT</span>
+                    <button type="button" class="geo-bp-dive-btn" id="geoDiveBtn"
+                            title="Dive into Construction Canvas (Phase 3)"
+                            onclick="Controller3.handleDiveClick()">⤢ Dive</button>
+                </div>
+                <div class="geo-bp-canvas" id="geoBlueprintCanvas"></div>
+            `;
+            rightCol.prepend(panel);
+        }
+
+        const canvas = document.getElementById('geoBlueprintCanvas');
+        if (!canvas) return;
+        const graph = Model3.buildCanvasOrderGraph();
+        canvas.innerHTML = this.renderBlueprintSVG(graph);
+        this.bindHoverLinking();
+    },
+
+    highlightBlueprintPoints(pointNames = []) {
+        const panel = document.getElementById('geoBlueprintPanel');
+        if (!panel) return;
+        const set = new Set(pointNames);
+        panel.querySelectorAll('.geo-bp-node').forEach(node => {
+            const members = (node.dataset.members || '').split(',');
+            node.classList.toggle('highlighted', members.some(m => set.has(m)));
+        });
+        panel.querySelectorAll('.geo-bp-seg').forEach(seg => {
+            const pts = (seg.dataset.pts || '').split(',');
+            const active = pts.length === 2 && pts.every(p => set.has(p));
+            seg.classList.toggle('highlighted', active);
+        });
+    },
+
+    extractCardPoints(ast) {
+        if (!ast) return [];
+        if (ast.kind === 'geo_between' || ast.kind === 'geo_collinear' || ast.kind === 'geo_on_segment') return [ast.a, ast.b, ast.c];
+        if (ast.kind === 'geo_neq' || ast.kind === 'geo_point_eq') return [ast.left, ast.right];
+        if (ast.kind === 'geo_len_eq') {
+            const s = new Set();
+            Model3.getLenTermPatternVars(ast.left, s);
+            Model3.getLenTermPatternVars(ast.right, s);
+            return [...s];
+        }
+        return [];
+    },
+
+    bindHoverLinking() {
+        document.querySelectorAll('.geo-card').forEach(card => {
+            if (card.dataset.geoHoverBound) return;
+            card.dataset.geoHoverBound = '1';
+            card.addEventListener('mouseenter', () => {
+                const item = Model.findItemById(card.dataset.itemId);
+                if (!item) return;
+                this.highlightBlueprintPoints(this.extractCardPoints(Model.parseExpr(item.expr)));
+            });
+            card.addEventListener('mouseleave', () => this.highlightBlueprintPoints([]));
+        });
+    },
+
+
+    /* ---------------- Phase 3: Full-Bleed Dive Mode Canvas ---------------- */
+
+    renderDiveOverlay(diveState) {
+        const container = document.getElementById('gameContainer');
+        if (!container) return;
+
+        let overlay = document.getElementById('geoDiveOverlay');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'geoDiveOverlay';
+            overlay.className = 'geo-dive-overlay';
+            container.appendChild(overlay);
+        }
+
+        const goalHTML = View.renderGoalHTML ? View.renderGoalHTML(Model.state.currentGoal) : this.esc(Model.state.currentGoal);
+        const toolBtn = (id, label, title) => `
+            <button type="button"
+                    class="geo-dive-tool ${diveState.tool === id ? 'active' : ''}"
+                    title="${title}"
+                    onclick="Controller3.setDiveTool('${id}')">${label}</button>
+        `;
+
+        const pool = Model3.getInstantiablePool(Model.getActiveItems());
+        const factChips = pool.facts.map(f => `
+            <button type="button"
+                    class="geo-inst-chip ${f.instantiated ? 'instantiated' : ''}"
+                    ${f.instantiated ? 'disabled' : ''}
+                    onclick="Controller3.instantiateFactInDive('${this.esc(f.key).replace(/'/g, "\'")}')"
+                    title="${f.instantiated ? 'Already on canvas' : 'Click to instantiate onto the canvas'}">
+                ${f.instantiated ? '✓ ' : '+ '}${this.esc(f.key)}
+            </button>
+        `).join('');
+
+        const ptChips = pool.points.map(p => `
+            <button type="button"
+                    class="geo-inst-chip geo-inst-pt ${p.instantiated ? 'instantiated' : ''}"
+                    ${p.instantiated ? 'disabled' : ''}
+                    onclick="Controller3.instantiatePointInDive('${this.esc(p.name).replace(/'/g, "\'")}')"
+                    title="${p.instantiated ? 'Already on canvas' : 'Click to place free point onto the canvas'}">
+                ${p.instantiated ? '✓ ' : '+ '}Point ${this.esc(p.name)}
+            </button>
+        `).join('');
+
+        const instDockHTML = (factChips || ptChips)
+            ? `${factChips}${ptChips}`
+            : `<span class="geo-dive-cert-empty">No drawable objects in this room yet.</span>`;
+
+        const certsHTML = diveState.certs.length
+            ? diveState.certs.map(c => `<span class="geo-dive-cert-pill">${this.esc(c)}</span>`).join('')
+            : `<span class="geo-dive-cert-empty">Certified facts from Ray-Trace appear here and spawn onto the floor.</span>`;
+
+        const statusText = diveState.statusMsg
+            ? `<div class="geo-dive-status ${diveState.statusKind || ''}">${this.esc(diveState.statusMsg)}</div>`
+            : '';
+
+        const paused = diveState.pausedHit;
+        const alertHTML = paused ? `
+            <div class="geo-ray-alert-backdrop" onclick="Controller3.acknowledgeBetweennessHit()">
+                <div class="geo-ray-alert" onclick="event.stopPropagation()">
+                    <div class="geo-ray-alert-badge">🔴 BETWEENNESS DETECTED!</div>
+                    <div class="geo-ray-alert-body">
+                        The ray from <strong>${this.esc(paused.from)}</strong> to <strong>${this.esc(paused.to)}</strong>
+                        is forced to pass through <strong>${this.esc(paused.mid)}</strong>.
+                    </div>
+                    <div class="geo-ray-alert-formula">${this.esc(paused.formula)}</div>
+                    <button type="button" class="geo-ray-alert-btn" onclick="Controller3.acknowledgeBetweennessHit()">
+                        Claim Proposition &amp; Continue
+                    </button>
+                </div>
+            </div>
+        ` : '';
+
+        const goalReady = Boolean(Model.hasExpression?.(Model.state.currentGoal));
+        const emergeCls = goalReady ? 'geo-dive-emerge-btn goal-ready' : 'geo-dive-emerge-btn';
+
+        overlay.innerHTML = `
+            <div class="geo-dive-topbar">
+                <div class="geo-dive-title-group">
+                    <span class="geo-dive-badge">📐 CONSTRUCTION CANVAS</span>
+                    <span class="geo-dive-goal">Goal: ${goalHTML}</span>
+                </div>
+                <div class="geo-dive-tools">
+                    ${toolBtn('drag', '🖐️ Drag', 'Drag points freely')}
+                    ${toolBtn('raytrace', '☄️ Ray-Trace', 'Click start point then target point to fire a ray')}
+                    <button type="button" class="geo-dive-tool" title="Perturb unconstrained points"
+                            onclick="Controller3.wiggleDiveCanvas()">〰️ Wiggle</button>
+                </div>
+                <button type="button" class="${emergeCls}" onclick="Controller3.closeDiveMode()">
+                    ${goalReady ? '✨ Emerge (Goal Ready!)' : '⤡ Emerge'}
+                </button>
+            </div>
+            <div class="geo-dive-inst-bar">
+                <span class="geo-dive-inst-label">✨ INSTANTIATE</span>
+                <div class="geo-dive-inst-list">${instDockHTML}</div>
+            </div>
+            <div class="geo-dive-stage" id="geoDiveStage">
+                ${this.renderDiveSVG(diveState)}
+                ${statusText}
+                ${alertHTML}
+            </div>
+            <div class="geo-dive-tray">
+                <span class="geo-dive-tray-label">CERTIFICATES</span>
+                <div class="geo-dive-tray-list">${certsHTML}</div>
+            </div>
+        `;
+
+        this.bindDivePointerEvents(diveState);
+    },
+
+    renderDiveSVG(diveState) {
+        const { W, H, graph, coords, rayStart, lastBeam, activeRay, pausedHit } = diveState;
+
+        if (!graph.points.length) {
+            return `
+                <svg id="geoDiveSvg" class="geo-dive-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <pattern id="geoDiveGrid" width="28" height="28" patternUnits="userSpaceOnUse">
+                            <path d="M 28 0 L 0 0 0 28" fill="none" stroke="rgba(116,185,255,0.11)" stroke-width="1" />
+                        </pattern>
+                    </defs>
+                    <rect width="${W}" height="${H}" fill="url(#geoDiveGrid)" />
+                    <text x="${W / 2}" y="${H / 2 - 8}" text-anchor="middle" class="geo-dive-empty-title">Canvas is empty</text>
+                    <text x="${W / 2}" y="${H / 2 + 16}" text-anchor="middle" class="geo-dive-empty-sub">Click any fact or point in ✨ INSTANTIATE above to draw it here.</text>
+                </svg>
+            `;
+        }
+
+        const segLines = [];
+        const drawn = new Set();
+        graph.betweens.forEach(({ a, b, c }) => {
+            [[a, b], [b, c]].forEach(([u, v]) => {
+                const ru = graph.find(u), rv = graph.find(v);
+                const key = ru < rv ? `${ru}|${rv}` : `${rv}|${ru}`;
+                if (drawn.has(key)) return;
+                drawn.add(key);
+                const p1 = coords.get(ru), p2 = coords.get(rv);
+                if (!p1 || !p2) return;
+                segLines.push(`<line class="geo-dive-seg" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" />`);
+            });
+        });
+
+        let beamHTML = '';
+        const beamSrc = activeRay || lastBeam;
+        if (beamSrc) {
+            const p1 = coords.get(graph.find(beamSrc.from));
+            const p2 = coords.get(graph.find(beamSrc.to));
+            if (p1 && p2) {
+                const prog = activeRay ? activeRay.progress : 1;
+                const bx = p1.x + (p2.x - p1.x) * prog;
+                const by = p1.y + (p2.y - p1.y) * prog;
+                beamHTML += `<line id="geoActiveBeam" class="geo-dive-beam" x1="${p1.x}" y1="${p1.y}" x2="${bx}" y2="${by}" />`;
+                if (activeRay && prog < 1) {
+                    beamHTML += `<circle id="geoActiveBeamTip" class="geo-dive-beam-tip" cx="${bx}" cy="${by}" r="6" />`;
+                }
+                const claimedHits = activeRay ? activeRay.claimedHits : (lastBeam.hits || []);
+                claimedHits.forEach(h => {
+                    const ph = coords.get(graph.find(h));
+                    if (ph) {
+                        beamHTML += `<circle class="geo-dive-ping" cx="${ph.x}" cy="${ph.y}" r="18" />`;
+                    }
+                });
+                if (pausedHit) {
+                    const pm = coords.get(graph.find(pausedHit.mid));
+                    if (pm) {
+                        beamHTML += `<circle class="geo-dive-detect-ring" cx="${pm.x}" cy="${pm.y}" r="20" />`;
+                    }
+                }
+                (beamSrc.decoys || []).forEach(d => {
+                    beamHTML += `<line class="geo-dive-wiggle-trail" x1="${d.oldX}" y1="${d.oldY}" x2="${d.newX}" y2="${d.newY}" />`;
+                });
+            }
+        }
+
+        const claimedSet = new Set(
+            (activeRay ? activeRay.claimedHits : (lastBeam?.hits || [])).map(h => graph.find(h))
+        );
+        const detectedRep = pausedHit ? graph.find(pausedHit.mid) : null;
+
+        const nodesHTML = [...graph.groups.entries()].map(([rep, members]) => {
+            const p = coords.get(rep);
+            if (!p) return '';
+            const label = members.join('=');
+            const isSelected = rayStart && graph.find(rayStart) === rep;
+            const isDetected = detectedRep && detectedRep === rep;
+            const isHit = !isDetected && claimedSet.has(rep);
+            const cls = [
+                'geo-dive-node',
+                p.free ? 'free' : '',
+                isSelected ? 'selected' : '',
+                isDetected ? 'detected' : '',
+                isHit ? 'hit' : ''
+            ].filter(Boolean).join(' ');
+            return `
+                <g class="${cls}" data-rep="${this.esc(rep)}" data-pt="${this.esc(members[0])}">
+                    <circle class="geo-dive-hitarea" cx="${p.x}" cy="${p.y}" r="18" />
+                    <circle class="geo-dive-dot" cx="${p.x}" cy="${p.y}" r="8" />
+                    <text class="geo-dive-label" x="${p.x}" y="${p.y - 14}" text-anchor="middle">${this.esc(label)}</text>
+                </g>
+            `;
+        }).join('');
+
+        return `
+            <svg id="geoDiveSvg" class="geo-dive-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <pattern id="geoDiveGrid" width="28" height="28" patternUnits="userSpaceOnUse">
+                        <path d="M 28 0 L 0 0 0 28" fill="none" stroke="rgba(116,185,255,0.11)" stroke-width="1" />
+                    </pattern>
+                </defs>
+                <rect width="${W}" height="${H}" fill="url(#geoDiveGrid)" />
+                <g>${segLines.join('')}</g>
+                <g>${beamHTML}</g>
+                <g>${nodesHTML}</g>
+            </svg>
+        `;
+    },
+
+    updateDiveBeamDOM(x2, y2) {
+        const line = document.getElementById('geoActiveBeam');
+        if (line) {
+            line.setAttribute('x2', x2);
+            line.setAttribute('y2', y2);
+        }
+        const tip = document.getElementById('geoActiveBeamTip');
+        if (tip) {
+            tip.setAttribute('cx', x2);
+            tip.setAttribute('cy', y2);
+        }
+    },
+
+    bindDivePointerEvents(diveState) {
+        const svg = document.getElementById('geoDiveSvg');
+        if (!svg) return;
+
+        const toSvgCoords = (ev) => {
+            const rect = svg.getBoundingClientRect();
+            return {
+                x: Math.max(28, Math.min(diveState.W - 28, ((ev.clientX - rect.left) / rect.width) * diveState.W)),
+                y: Math.max(32, Math.min(diveState.H - 28, ((ev.clientY - rect.top) / rect.height) * diveState.H))
+            };
+        };
+
+        let draggingRep = null;
+        let moved = false;
+
+        svg.querySelectorAll('.geo-dive-node').forEach(node => {
+            node.addEventListener('pointerdown', (ev) => {
+                ev.stopPropagation();
+                if (diveState.activeRay || diveState.pausedHit) return;
+                if (diveState.tool === 'raytrace') {
+                    Controller3.handleDivePointClick(node.dataset.pt);
+                    return;
+                }
+                draggingRep = node.dataset.rep;
+                moved = false;
+                svg.setPointerCapture?.(ev.pointerId);
+            });
+        });
+
+        svg.addEventListener('pointermove', (ev) => {
+            if (!draggingRep) return;
+            moved = true;
+            const pt = toSvgCoords(ev);
+            const prev = diveState.coords.get(draggingRep);
+            if (!prev) return;
+            diveState.coords.set(draggingRep, { ...prev, x: pt.x, y: pt.y });
+            Controller3.enforceDiveConstraints(draggingRep);
+            this.renderDiveOverlay(diveState);
+        });
+
+        const endDrag = () => {
+            draggingRep = null;
+            if (moved) diveState.lastBeam = null;
+        };
+        svg.addEventListener('pointerup', endDrag);
+        svg.addEventListener('pointercancel', endDrag);
+    },
+
+    removeDiveOverlay() {
+        document.getElementById('geoDiveOverlay')?.remove();
+    },
+
+    installViewHooks() {
+        if (View._dungeon3HooksInstalled) return;
+        View._dungeon3HooksInstalled = true;
+
+        const registerTripleRel = (kind, fnLabel, cls) => {
+            const formula = (ast, opts = {}) => {
+                const content = `<span class="geo-rel-name">${fnLabel}</span>(${this.renderPointChip(ast.a)}, ${this.renderPointChip(ast.b)}, ${this.renderPointChip(ast.c)})`;
+                return opts.nested ? `<span class="formula-subpill">${content}</span>` : content;
+            };
+            View.registerAstRenderer(kind, {
+                desktopCard: (item) => this.createGeoCardHTML(item, formula(Model.parseExpr(item.expr)), cls),
+                formula,
+                goal: (ast) => this.renderGeoGoalHTML(ast),
+                miniPattern: (pat) =>
+                    `<span class="mini-pill geo-mini-pill">${fnLabel}(${this.renderPointVar(pat.a)}, ${this.renderPointVar(pat.b)}, ${this.renderPointVar(pat.c)})</span>`,
+                brewPattern: (pat, isConc) =>
+                    `<span class="geo-rel-name">${fnLabel}</span>(${this.renderPointVar(pat.a, isConc, true)}, ${this.renderPointVar(pat.b, isConc, true)}, ${this.renderPointVar(pat.c, isConc, true)})`,
+                formatPattern: (pat) => `${fnLabel}(?${pat.a}, ?${pat.b}, ?${pat.c})`
+            });
+        };
+
+        registerTripleRel('geo_between', 'Between', 'geo-between-box');
+        registerTripleRel('geo_collinear', 'Collinear', 'geo-collinear-box');
+
+        const onSegFormula = (ast, opts = {}) => {
+            const content = `<span class="geo-rel-name">OnSegment</span>(${this.renderPointChip(ast.b)}, ${this.renderPointChip(ast.a)}, ${this.renderPointChip(ast.c)})`;
+            return opts.nested ? `<span class="formula-subpill">${content}</span>` : content;
+        };
+        View.registerAstRenderer('geo_on_segment', {
+            desktopCard: (item) => this.createGeoCardHTML(item, onSegFormula(Model.parseExpr(item.expr)), 'geo-onseg-card'),
+            formula: onSegFormula,
+            goal: (ast) => this.renderGeoGoalHTML(ast),
+            miniPattern: (pat) =>
+                `<span class="mini-pill geo-mini-pill">OnSegment(${this.renderPointVar(pat.b)}, ${this.renderPointVar(pat.a)}, ${this.renderPointVar(pat.c)})</span>`,
+            brewPattern: (pat, isConc) =>
+                `<span class="geo-rel-name">OnSegment</span>(${this.renderPointVar(pat.b, isConc, true)}, ${this.renderPointVar(pat.a, isConc, true)}, ${this.renderPointVar(pat.c, isConc, true)})`,
+            formatPattern: (pat) => `OnSegment(?${pat.b}, ?${pat.a}, ?${pat.c})`
+        });
+
+        const registerBinaryPt = (kind, op, cls) => {
+            const formula = (ast, opts = {}) => {
+                const content = `${this.renderPointChip(ast.left)}<span class="geo-op">${op}</span>${this.renderPointChip(ast.right)}`;
+                return opts.nested ? `<span class="formula-subpill">${content}</span>` : content;
+            };
+            View.registerAstRenderer(kind, {
+                desktopCard: (item) => this.createGeoCardHTML(item, formula(Model.parseExpr(item.expr)), cls),
+                formula,
+                goal: (ast) => this.renderGeoGoalHTML(ast),
+                miniPattern: (pat) =>
+                    `<span class="mini-pill geo-mini-pill">${this.renderPointVar(pat.left)} ${op} ${this.renderPointVar(pat.right)}</span>`,
+                brewPattern: (pat, isConc) =>
+                    `${this.renderPointVar(pat.left, isConc, true)}<span class="geo-op">${op}</span>${this.renderPointVar(pat.right, isConc, true)}`,
+                formatPattern: (pat) => `?${pat.left} ${op} ?${pat.right}`
+            });
+        };
+
+        registerBinaryPt('geo_point_eq', '=', 'geo-eq-box');
+        registerBinaryPt('geo_neq', '≠', 'geo-neq-box');
+
+        const lenEqFormula = (ast, opts = {}) => {
+            const content = `${this.renderLenTermHTML(ast.left)}<span class="geo-op">=</span>${this.renderLenTermHTML(ast.right)}`;
+            return opts.nested ? `<span class="formula-subpill">${content}</span>` : content;
+        };
+        View.registerAstRenderer('geo_len_eq', {
+            desktopCard: (item) => this.createGeoCardHTML(item, lenEqFormula(Model.parseExpr(item.expr)), 'geo-len-box'),
+            formula: lenEqFormula,
+            goal: (ast) => this.renderGeoGoalHTML(ast),
+            miniPattern: (pat) =>
+                `<span class="mini-pill geo-mini-pill geo-mini-len">${this.renderLenTermHTML(pat.left, { isPattern: true })} = ${this.renderLenTermHTML(pat.right, { isPattern: true })}</span>`,
+            brewPattern: (pat, isConc) =>
+                `${this.renderLenTermHTML(pat.left, { isPattern: true, isConclusion: isConc, isBrew: true })}<span class="geo-op">=</span>${this.renderLenTermHTML(pat.right, { isPattern: true, isConclusion: isConc, isBrew: true })}`,
+            formatPattern: (pat) =>
+                `${this.formatLenTermPattern(pat.left)} = ${this.formatLenTermPattern(pat.right)}`
+        });
+
+        // Make Point chips in LOCAL draggable
+        const origRenderLevelNamesHTML = View.renderLevelNamesHTML.bind(View);
+        View.renderLevelNamesHTML = (levelId = Model.state.currentLevelId, hintHTML = null) => {
+            const html = origRenderLevelNamesHTML(levelId, hintHTML);
+            if (!Model3.isActive()) return html;
+            const tpl = document.createElement('template');
+            tpl.innerHTML = html.trim();
+            const root = tpl.content.firstElementChild;
+            root?.querySelectorAll('#floorLocalsLegend .floor-name-tag[data-type="Point"]').forEach(tag => {
+                const ptName = tag.dataset.name;
+                tag.querySelector('.floor-name-type')?.remove();
+                tag.classList.add('geo-point-chip');
+                tag.setAttribute('draggable', 'true');
+                tag.setAttribute('ondragstart', `Controller3.dragPointChip(event, '${ptName.replace(/'/g, "\\'")}')`);
+                tag.setAttribute('ondragend', 'Controller3.endPointDrag()');
+                tag.setAttribute('title', `Point ${ptName} (drag onto ?A slots or A = A goals)`);
+            });
+            return root ? root.outerHTML : html;
+        };
+
+        ['renderWorkspace', 'renderWorkspaceItems', 'updateGoalDisplay'].forEach(fnName => {
+            if (typeof View[fnName] !== 'function') return;
+            const orig = View[fnName].bind(View);
+            View[fnName] = (...args) => {
+                const res = orig(...args);
+                if (Model3.isActive()) this.mountOrUpdateBlueprint();
+                return res;
+            };
+        });
+    }
+};

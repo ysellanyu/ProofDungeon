@@ -193,10 +193,43 @@ Object.assign(Controller, {
         if ((dragType === 'bezel-import' || (wasBezelDrag && fallbackBezelIdx !== null)) && stack.length > 0) {
             const rawIdx = ev.dataTransfer?.getData('bezelIdx');
             const idx = rawIdx !== '' && rawIdx !== undefined ? Number(rawIdx) : fallbackBezelIdx;
-            const currentFrame = stack[stack.length - 1];
-            if (currentFrame?.kind === 'disjunction-elim') return;
-            const item = currentFrame?.outerItems?.[idx];
-            if (!item || item.bezelLocked) return;
+            this.importOuterBezelItem(idx, { ev, desktop, deskRect, container });
+            return;
+        }
+
+        if (!this.draggedDesktopEl) return;
+
+        const elRect = this.draggedDesktopEl.getBoundingClientRect();
+        const rawX = ev.clientX - deskRect.left - this.dragOffsetX;
+        const rawY = ev.clientY - deskRect.top - this.dragOffsetY;
+        const elW = elRect.width || this.draggedDesktopEl.offsetWidth || 84;
+        const elH = elRect.height || this.draggedDesktopEl.offsetHeight || 42;
+        const { x: newX, y: newY } = View.findNonOverlappingPosition(
+            desktop, rawX, rawY, elW, elH, this.draggedDesktopEl.id
+        );
+
+        this.draggedDesktopEl.style.left = `${newX}px`;
+        this.draggedDesktopEl.style.top = `${newY}px`;
+        const movedItem = Model.findItemById(this.draggedDesktopEl.dataset.itemId);
+        if (movedItem) {
+            movedItem.x = newX;
+            movedItem.y = newY;
+        }
+        this.draggedDesktopEl = null;
+    },
+
+    importOuterBezelItem(idx, opts = {}) {
+        const stack = Model.state.proofStack;
+        if (!Array.isArray(stack) || stack.length === 0) return null;
+        const currentFrame = stack[stack.length - 1];
+        if (currentFrame?.kind === 'disjunction-elim') return null;
+        const item = currentFrame?.outerItems?.[idx];
+        if (!item || item.bezelLocked || item.imported) return null;
+
+        const container = opts.container || document.getElementById('gameContainer');
+        const desktop = opts.desktop || this.getActiveDesktop();
+        if (!desktop) return null;
+        const deskRect = opts.deskRect || desktop.getBoundingClientRect();
 
             const matchesGoalExpr = (itemExpr, goalExpr, goalAst = null) => {
                 const rawItemAst = Model.parseExpr(itemExpr);
@@ -294,18 +327,19 @@ Object.assign(Controller, {
             };
 
             try {
-                const rawBezelX = ev.clientX - deskRect.left - 45;
-                const rawBezelY = ev.clientY - deskRect.top - 24;
+                const openSpot = !opts.ev ? this.findOpenDesktopSpot(130, 56, desktop) : null;
+                const rawBezelX = opts.ev ? (opts.ev.clientX - deskRect.left - 45) : openSpot.left;
+                const rawBezelY = opts.ev ? (opts.ev.clientY - deskRect.top - 24) : openSpot.top;
 
-                for (const guard of this.bezelImportGuards) {
-                    if (guard({ ev, item, idx, currentFrame, desktop, deskRect, rawBezelX, rawBezelY, container })) {
-                        return;
+                for (const guard of (this.bezelImportGuards || [])) {
+                    if (guard({ ev: opts.ev || null, item, idx, currentFrame, desktop, deskRect, rawBezelX, rawBezelY, container })) {
+                        return null;
                     }
                 }
 
-                const { x: dropX, y: dropY } = View.findNonOverlappingPosition(
-                    desktop, rawBezelX, rawBezelY, 130, 56
-                );
+                const { x: dropX, y: dropY } = opts.ev
+                    ? View.findNonOverlappingPosition(desktop, rawBezelX, rawBezelY, 130, 56)
+                    : { x: rawBezelX, y: rawBezelY };
 
                 const branchIdx = desktop?.dataset?.branch !== undefined ? Number(desktop.dataset.branch) : null;
                 const importedEl = this.spawnExpression(item.expr, {
@@ -327,40 +361,21 @@ Object.assign(Controller, {
                         currentFrame.importedBranches = currentFrame.importedBranches || [new Set(), new Set()];
                         currentFrame.importedBranches[branchIdx]?.add(idx);
                         if (currentFrame.importedBranches[0]?.has(idx) && currentFrame.importedBranches[1]?.has(idx)) {
+                            item.imported = true;
                             const bezelEl = container?.querySelector(`.bezel-assumption[data-bezel-idx="${idx}"]`);
-                            if (bezelEl) bezelEl.classList.add('imported');
+                            if (bezelEl) bezelEl.remove();
                         }
                     } else {
+                        item.imported = true;
                         const bezelEl = container?.querySelector(`.bezel-assumption[data-bezel-idx="${idx}"]`);
-                        if (bezelEl) bezelEl.classList.add('imported');
+                        if (bezelEl) bezelEl.remove();
                     }
                     View.updateSpellAvailability();
                 }
-                return;
+                return importedEl;
             } finally {
                 this.spawnExpression = origSpawnExpression;
             }
-        }
-
-        if (!this.draggedDesktopEl) return;
-
-        const elRect = this.draggedDesktopEl.getBoundingClientRect();
-        const rawX = ev.clientX - deskRect.left - this.dragOffsetX;
-        const rawY = ev.clientY - deskRect.top - this.dragOffsetY;
-        const elW = elRect.width || this.draggedDesktopEl.offsetWidth || 84;
-        const elH = elRect.height || this.draggedDesktopEl.offsetHeight || 42;
-        const { x: newX, y: newY } = View.findNonOverlappingPosition(
-            desktop, rawX, rawY, elW, elH, this.draggedDesktopEl.id
-        );
-
-        this.draggedDesktopEl.style.left = `${newX}px`;
-        this.draggedDesktopEl.style.top = `${newY}px`;
-        const movedItem = Model.findItemById(this.draggedDesktopEl.dataset.itemId);
-        if (movedItem) {
-            movedItem.x = newX;
-            movedItem.y = newY;
-        }
-        this.draggedDesktopEl = null;
     },
 
     dropOnSlot(ev) {

@@ -1,0 +1,679 @@
+/**
+ * Dungeon 3: Euclidean Geometry — Model Extensions & OrderGraph Engine
+ * AST kinds:
+ *  - geo_between:  Between(A, B, C)
+ *  - geo_collinear: Collinear(A, B, C)
+ *  - geo_neq:      A ≠ B
+ *  - geo_point_eq: A = B
+ *  - geo_len_eq:   |AB| + |BC| = |AC|, |AB| = |CD|, |AA| = 0
+ */
+const Model3 = {
+    GEO_KINDS: new Set(['geo_between', 'geo_collinear', 'geo_on_segment', 'geo_neq', 'geo_point_eq', 'geo_len_eq']),
+
+    isActive() {
+        return typeof Model !== 'undefined' && Model.state?.currentDungeon === 3;
+    },
+
+    init() {
+        if (this._initialized) return;
+        this._initialized = true;
+        this.installModelHooks();
+    },
+
+    isPointName(tok) {
+        return /^[A-Z][A-Za-z0-9_₀-₉']*$/.test(String(tok || '').trim());
+    },
+
+    /* ---------------- Length Term Parser / Formatter ---------------- */
+
+    parseLenTerm(input) {
+        if (input && typeof input === 'object' && input.kind) {
+            return Model.cloneAst(input);
+        }
+        const s = Model.stripOuterParens(String(input || '').trim());
+        if (s === '0') return { kind: 'geo_zero' };
+
+        // Top-level '+' (left-associative)
+        let depth = 0;
+        let inBars = false;
+        for (let i = s.length - 1; i >= 0; i--) {
+            const ch = s[i];
+            if (ch === '|') inBars = !inBars;
+            else if (!inBars) {
+                if (ch === ')') depth++;
+                else if (ch === '(') depth--;
+                else if (ch === '+' && depth === 0) {
+                    return {
+                        kind: 'geo_add',
+                        left: this.parseLenTerm(s.slice(0, i)),
+                        right: this.parseLenTerm(s.slice(i + 1))
+                    };
+                }
+            }
+        }
+
+        // Segment length |AB| or |A, B|
+        const segMatch = s.match(/^\|\s*([A-Z][A-Za-z0-9_₀-₉']*)\s*,?\s*([A-Z][A-Za-z0-9_₀-₉']*)\s*\|$/);
+        if (segMatch) {
+            return { kind: 'geo_seg', a: segMatch[1], b: segMatch[2] };
+        }
+        return null;
+    },
+
+    formatLenTerm(term) {
+        if (!term) return '';
+        if (term.kind === 'geo_zero') return '0';
+        if (term.kind === 'geo_seg') return `|${term.a}${term.b}|`;
+        if (term.kind === 'geo_add') {
+            return `${this.formatLenTerm(term.left)} + ${this.formatLenTerm(term.right)}`;
+        }
+        return String(term);
+    },
+
+    lenTermEquals(t1, t2) {
+        if (!t1 || !t2 || t1.kind !== t2.kind) return false;
+        if (t1.kind === 'geo_zero') return true;
+        if (t1.kind === 'geo_seg') return t1.a === t2.a && t1.b === t2.b;
+        if (t1.kind === 'geo_add') {
+            return this.lenTermEquals(t1.left, t2.left) && this.lenTermEquals(t1.right, t2.right);
+        }
+        return false;
+    },
+
+    /* ---------------- Geometry Formula Parser ---------------- */
+
+    stripParens(s) {
+        let out = '';
+        let depth = 0;
+        for (let i = 0; i < s.length; i++) {
+            const ch = s[i];
+            if (ch === '(') { if (depth === 0) out += '('; depth++; }
+            else if (ch === ')') { depth--; if (depth === 0) out += ')'; }
+            else if (depth === 0) out += ch;
+        }
+        return out;
+    },
+
+    parseGeoString(raw) {
+        const s = Model.stripOuterParens(String(raw || '').trim());
+        if (!s || /[→∧∨⇔]/.test(this.stripParens(s))) return null;
+
+        // Between(A, B, C)
+        const btw = s.match(/^Between\s*\(\s*([A-Z][A-Za-z0-9_₀-₉']*)\s*,\s*([A-Z][A-Za-z0-9_₀-₉']*)\s*,\s*([A-Z][A-Za-z0-9_₀-₉']*)\s*\)$/);
+        if (btw) return { kind: 'geo_between', a: btw[1], b: btw[2], c: btw[3] };
+
+        // OnSegment(B, A, C)
+        const onSeg = s.match(/^OnSegment\s*\(\s*([A-Z][A-Za-z0-9_₀-₉']*)\s*,\s*([A-Z][A-Za-z0-9_₀-₉']*)\s*,\s*([A-Z][A-Za-z0-9_₀-₉']*)\s*\)$/);
+        if (onSeg) return { kind: 'geo_on_segment', b: onSeg[1], a: onSeg[2], c: onSeg[3] };
+
+        // Collinear(A, B, C)
+        const col = s.match(/^Collinear\s*\(\s*([A-Z][A-Za-z0-9_₀-₉']*)\s*,\s*([A-Z][A-Za-z0-9_₀-₉']*)\s*,\s*([A-Z][A-Za-z0-9_₀-₉']*)\s*\)$/);
+        if (col) return { kind: 'geo_collinear', a: col[1], b: col[2], c: col[3] };
+
+        // A ≠ B or A != B
+        const neq = s.match(/^([A-Z][A-Za-z0-9_₀-₉']*)\s*(?:≠|!=)\s*([A-Z][A-Za-z0-9_₀-₉']*)$/);
+        if (neq) return { kind: 'geo_neq', left: neq[1], right: neq[2] };
+
+        // Top-level '=': either length equality (contains '|' or '0') or point equality (A = B)
+        const eqIdx = s.indexOf('=');
+        if (eqIdx > 0 && s[eqIdx - 1] !== '!' && s[eqIdx + 1] !== '=') {
+            const lhs = s.slice(0, eqIdx).trim();
+            const rhs = s.slice(eqIdx + 1).trim();
+            if (lhs.includes('|') || rhs.includes('|')) {
+                const lTerm = this.parseLenTerm(lhs);
+                const rTerm = this.parseLenTerm(rhs);
+                if (lTerm && rTerm) return { kind: 'geo_len_eq', left: lTerm, right: rTerm };
+            }
+            if (this.isPointName(lhs) && this.isPointName(rhs)) {
+                return { kind: 'geo_point_eq', left: lhs, right: rhs };
+            }
+        }
+        return null;
+    },
+
+    /* ---------------- Pattern Helpers ---------------- */
+
+    lenTermToPattern(t) {
+        if (!t) return t;
+        if (t.kind === 'geo_zero') return { kind: 'geo_zero' };
+        if (t.kind === 'geo_seg') return { kind: 'geo_seg', a: t.a, b: t.b };
+        if (t.kind === 'geo_add') {
+            return { kind: 'geo_add', left: this.lenTermToPattern(t.left), right: this.lenTermToPattern(t.right) };
+        }
+        return t;
+    },
+
+    getLenTermPatternVars(t, out = new Set()) {
+        if (!t) return out;
+        if (t.kind === 'geo_seg') { out.add(t.a); out.add(t.b); }
+        else if (t.kind === 'geo_add') {
+            this.getLenTermPatternVars(t.left, out);
+            this.getLenTermPatternVars(t.right, out);
+        }
+        return out;
+    },
+
+    instantiateLenTerm(pat, bindings = {}) {
+        if (pat.kind === 'geo_zero') return { kind: 'geo_zero' };
+        if (pat.kind === 'geo_seg') {
+            return { kind: 'geo_seg', a: bindings[pat.a] || pat.a, b: bindings[pat.b] || pat.b };
+        }
+        if (pat.kind === 'geo_add') {
+            return {
+                kind: 'geo_add',
+                left: this.instantiateLenTerm(pat.left, bindings),
+                right: this.instantiateLenTerm(pat.right, bindings)
+            };
+        }
+        return pat;
+    },
+
+    bindPointVar(varName, concretePoint, bindings) {
+        if (bindings[varName] && bindings[varName] !== concretePoint) return false;
+        bindings[varName] = concretePoint;
+        return true;
+    },
+
+    matchLenTerm(pat, term, bindings) {
+        if (!pat || !term || pat.kind !== term.kind) return false;
+        if (pat.kind === 'geo_zero') return true;
+        if (pat.kind === 'geo_seg') {
+            return this.bindPointVar(pat.a, term.a, bindings) &&
+                   this.bindPointVar(pat.b, term.b, bindings);
+        }
+        if (pat.kind === 'geo_add') {
+            return this.matchLenTerm(pat.left, term.left, bindings) &&
+                   this.matchLenTerm(pat.right, term.right, bindings);
+        }
+        return false;
+    },
+
+    getAvailablePoints(levelId = Model.state.currentLevelId) {
+        const level = Model.getLevel(levelId);
+        const pts = new Set();
+        (level?.locals || []).forEach(entry => {
+            if (typeof entry === 'string' && this.isPointName(entry)) pts.add(entry);
+            else if (entry?.expr && (!entry.type || entry.type === 'Point')) pts.add(entry.expr);
+        });
+        return [...pts];
+    },
+
+    isReflexivePointEq(expr) {
+        const ast = Model.parseExpr(expr);
+        if (!ast || ast.kind !== 'geo_point_eq') return false;
+        return ast.left === ast.right && this.getAvailablePoints().includes(ast.left);
+    },
+
+    /* ---------------- Instantiation State (Canvas starts empty) ---------------- */
+
+    instantiatedByScope: new Map(),
+
+    getScopeKey() {
+        const lvl = Model.state?.currentLevelId ?? 'none';
+        const depth = Model.state?.proofStack?.length ?? 0;
+        const branch = (typeof Controller !== 'undefined' && Controller.activeBranchIdx !== null && Controller.activeBranchIdx !== undefined)
+            ? Controller.activeBranchIdx
+            : 'root';
+        const goal = Model.state?.currentGoal ?? '';
+        return `${lvl}|d:${depth}|b:${branch}|g:${goal}`;
+    },
+
+    getInstantiatedState(scopeKey = this.getScopeKey()) {
+        if (!this.instantiatedByScope.has(scopeKey)) {
+            this.instantiatedByScope.set(scopeKey, {
+                items: new Set(),
+                points: new Set()
+            });
+        }
+        return this.instantiatedByScope.get(scopeKey);
+    },
+
+    resetInstantiatedState() {
+        this.instantiatedByScope.clear();
+    },
+
+    canonicalFactKey(expr) {
+        const ast = Model.parseExpr(expr);
+        return ast ? Model.formatExpr(ast) : String(expr || '').trim();
+    },
+
+    markFactInstantiated(expr) {
+        const st = this.getInstantiatedState();
+        const key = this.canonicalFactKey(expr);
+        st.items.add(key);
+        const ast = Model.parseExpr(expr);
+        if (ast) {
+            if (ast.kind === 'geo_between' || ast.kind === 'geo_collinear' || ast.kind === 'geo_on_segment') {
+                [ast.a, ast.b, ast.c].forEach(p => st.points.add(p));
+            } else if (ast.kind === 'geo_point_eq' || ast.kind === 'geo_neq') {
+                st.points.add(ast.left);
+                st.points.add(ast.right);
+            } else if (ast.kind === 'geo_len_eq') {
+                this.getLenTermPatternVars(ast.left).forEach(p => st.points.add(p));
+                this.getLenTermPatternVars(ast.right).forEach(p => st.points.add(p));
+            }
+        }
+    },
+
+    markPointInstantiated(ptName) {
+        if (!this.isPointName(ptName)) return;
+        this.getInstantiatedState().points.add(ptName);
+    },
+
+    getInstantiablePool(items = Model.getActiveItems()) {
+        const st = this.getInstantiatedState();
+        const facts = [];
+        const seenFacts = new Set();
+        const allPoints = new Set(this.getAvailablePoints());
+        const level = Model.getLevel?.();
+        (level?.freePoints || []).forEach(p => allPoints.add(p));
+
+        (items || []).forEach(it => {
+            const ast = Model.parseExpr(it.expr);
+            if (!ast || !this.GEO_KINDS.has(ast.kind)) return;
+            const key = Model.formatExpr(ast);
+            if (seenFacts.has(key)) return;
+            seenFacts.add(key);
+
+            if (ast.kind === 'geo_between' || ast.kind === 'geo_collinear' || ast.kind === 'geo_on_segment') {
+                [ast.a, ast.b, ast.c].forEach(p => allPoints.add(p));
+            } else if (ast.kind === 'geo_point_eq' || ast.kind === 'geo_neq') {
+                allPoints.add(ast.left);
+                allPoints.add(ast.right);
+            } else if (ast.kind === 'geo_len_eq') {
+                this.getLenTermPatternVars(ast.left).forEach(p => allPoints.add(p));
+                this.getLenTermPatternVars(ast.right).forEach(p => allPoints.add(p));
+            }
+
+            // OnSegment cannot be drawn directly as strict Between, so keep it deductive on the floor
+            if (ast.kind === 'geo_on_segment') return;
+
+            facts.push({
+                key,
+                kind: ast.kind,
+                instantiated: st.items.has(key)
+            });
+        });
+
+        const points = [...allPoints].map(pt => ({
+            name: pt,
+            instantiated: st.points.has(pt)
+        }));
+
+        return { facts, points };
+    },
+
+    buildCanvasOrderGraph(items = Model.getActiveItems()) {
+        const st = this.getInstantiatedState();
+        const filteredItems = (items || []).filter(it => st.items.has(this.canonicalFactKey(it.expr)));
+        return this.buildOrderGraph(filteredItems, {
+            includeLocals: false,
+            includeFreePoints: false,
+            extraPoints: [...st.points]
+        });
+    },
+
+    /* ---------------- OrderGraph (Scoped to Active Workspace / Branch) ---------------- */
+
+    buildOrderGraph(items = Model.getActiveItems(), opts = {}) {
+        const includeLocals = opts.includeLocals !== false;
+        const includeFreePoints = opts.includeFreePoints !== false;
+        const points = new Set(includeLocals ? this.getAvailablePoints() : []);
+        (opts.extraPoints || []).forEach(p => points.add(p));
+        const betweens = [];
+        const collinearTriples = [];
+        const equalities = [];
+        const neqs = [];
+        const lenEqs = [];
+
+        const collectFromAst = (ast) => {
+            if (!ast) return;
+            if (ast.kind === 'geo_between') {
+                points.add(ast.a); points.add(ast.b); points.add(ast.c);
+                betweens.push({ a: ast.a, b: ast.b, c: ast.c });
+            } else if (ast.kind === 'geo_collinear') {
+                points.add(ast.a); points.add(ast.b); points.add(ast.c);
+                collinearTriples.push([ast.a, ast.b, ast.c]);
+            } else if (ast.kind === 'geo_point_eq') {
+                points.add(ast.left); points.add(ast.right);
+                equalities.push([ast.left, ast.right]);
+            } else if (ast.kind === 'geo_neq') {
+                points.add(ast.left); points.add(ast.right);
+                neqs.push([ast.left, ast.right]);
+            } else if (ast.kind === 'geo_len_eq') {
+                this.getLenTermPatternVars(ast.left).forEach(p => points.add(p));
+                this.getLenTermPatternVars(ast.right).forEach(p => points.add(p));
+                lenEqs.push(ast);
+            }
+        };
+
+        (items || []).forEach(it => collectFromAst(Model.parseExpr(it.expr)));
+
+        // Union-Find for point equalities (A = B)
+        const parent = {};
+        points.forEach(p => { parent[p] = p; });
+        const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+        equalities.forEach(([u, v]) => {
+            const ru = find(u), rv = find(v);
+            if (ru !== rv) parent[rv] = ru;
+        });
+
+        // Build adjacency for betweenness chains (a -- b -- c)
+        const edges = new Map(); // rep -> Set of neighbor reps
+        const ensureNode = (r) => { if (!edges.has(r)) edges.set(r, new Set()); };
+        points.forEach(p => ensureNode(find(p)));
+        betweens.forEach(({ a, b, c }) => {
+            const ra = find(a), rb = find(b), rc = find(c);
+            edges.get(ra).add(rb); edges.get(rb).add(ra);
+            edges.get(rb).add(rc); edges.get(rc).add(rb);
+        });
+
+        // Collect points from OnSegment(...) cards (without adding a strict Between edge)
+        (items || []).forEach(it => {
+            const ast = Model.parseExpr(it.expr);
+            if (ast?.kind === 'geo_on_segment') {
+                [ast.b, ast.a, ast.c].forEach(p => {
+                    points.add(p);
+                    if (!(p in parent)) parent[p] = p;
+                    ensureNode(find(p));
+                });
+            }
+        });
+
+        // Include any level-declared free/decoy points (e.g. 'E' in Chained Ray) when requested
+        const level = Model.getLevel?.();
+        if (includeFreePoints) (level?.freePoints || []).forEach(p => {
+            points.add(p);
+            if (!(p in parent)) parent[p] = p;
+            ensureNode(find(p));
+        });
+
+        // Group labels by canonical representative
+        const groups = new Map();
+        points.forEach(p => {
+            const r = find(p);
+            if (!groups.has(r)) groups.set(r, []);
+            groups.get(r).push(p);
+        });
+
+        // Fixed-point closure for strict Between(A, B, C)
+        const closedSet = new Set();
+        const closedList = [];
+        const addClosed = (a, b, c) => {
+            const ra = find(a), rb = find(b), rc = find(c);
+            if (ra === rb || rb === rc || ra === rc) return false;
+            const key = `${ra}|${rb}|${rc}`;
+            if (closedSet.has(key)) return false;
+            closedSet.add(key);
+            closedList.push([ra, rb, rc]);
+            return true;
+        };
+
+        betweens.forEach(({ a, b, c }) => addClosed(a, b, c));
+
+        let changed = true;
+        let guard = 0;
+        while (changed && guard++ < 40) {
+            changed = false;
+            const snap = closedList.slice();
+            for (const [a, b, c] of snap) {
+                // 1. Symmetry: Between(A, B, C) => Between(C, B, A)
+                if (addClosed(c, b, a)) changed = true;
+                for (const [x, y, z] of snap) {
+                    // 2. Nested transitivity: Between(A,B,C) & Between(A,C,D) => Between(A,B,D) & Between(B,C,D)
+                    if (x === a && y === c) {
+                        if (addClosed(a, b, z)) changed = true;
+                        if (addClosed(b, c, z)) changed = true;
+                    }
+                    // 3. Overlap transitivity (strict): Between(A,B,C) & Between(B,C,D) => Between(A,B,D) & Between(A,C,D)
+                    if (x === b && y === c) {
+                        if (addClosed(a, b, z)) changed = true;
+                        if (addClosed(a, c, z)) changed = true;
+                    }
+                }
+            }
+        }
+
+        const hasBetween = (a, b, c) => closedSet.has(`${find(a)}|${find(b)}|${find(c)}`);
+        const getRayHits = (a, c) => {
+            const ra = find(a), rc = find(c);
+            if (ra === rc) return [];
+            const hits = [];
+            for (const p of points) {
+                const rp = find(p);
+                if (rp !== ra && rp !== rc && closedSet.has(`${ra}|${rp}|${rc}`)) {
+                    hits.push(p);
+                }
+            }
+            return hits;
+        };
+
+        return {
+            points: [...points],
+            groups,
+            find,
+            betweens,
+            collinearTriples,
+            neqs,
+            lenEqs,
+            edges,
+            closedBetweens: closedSet,
+            hasBetween,
+            getRayHits
+        };
+    },
+
+    /* ---------------- Hook Installation (Non-Destructive Chaining) ---------------- */
+
+    installModelHooks() {
+        if (Model._dungeon3Installed) return;
+        Model._dungeon3Installed = true;
+
+    // Prevent Model1_5's unguarded Pred(...) / '=' parser from intercepting Dungeon 3 formulas
+    if (typeof Model1_5 !== 'undefined' && typeof Model1_5.parseEqualityOrPredicate === 'function' && !Model1_5._geoParserGuarded) {
+        Model1_5._geoParserGuarded = true;
+        const origFoParse = Model1_5.parseEqualityOrPredicate.bind(Model1_5);
+        Model1_5.parseEqualityOrPredicate = (str) => (this.isActive() ? null : origFoParse(str));
+    }
+
+    Model.registerStringParser((raw) => (this.isActive() ? this.parseGeoString(raw) : null));
+
+        // Register AST handlers
+        Model.registerAstHandler('geo_between', {
+            precedence: 6,
+            parseObject: (o) => ({ kind: 'geo_between', a: o.a, b: o.b, c: o.c }),
+            format: (ast) => `Between(${ast.a}, ${ast.b}, ${ast.c})`,
+            clone: (ast) => ({ ...ast }),
+            equals: (x, y) => x.a === y.a && x.b === y.b && x.c === y.c,
+            exprToPattern: (ast) => ({ kind: 'geo_between', a: ast.a, b: ast.b, c: ast.c })
+        });
+
+        Model.registerAstHandler('geo_collinear', {
+            precedence: 6,
+            parseObject: (o) => ({ kind: 'geo_collinear', a: o.a, b: o.b, c: o.c }),
+            format: (ast) => `Collinear(${ast.a}, ${ast.b}, ${ast.c})`,
+            clone: (ast) => ({ ...ast }),
+            equals: (x, y) => x.a === y.a && x.b === y.b && x.c === y.c,
+            exprToPattern: (ast) => ({ kind: 'geo_collinear', a: ast.a, b: ast.b, c: ast.c })
+        });
+
+        Model.registerAstHandler('geo_on_segment', {
+            precedence: 6,
+            parseObject: (o) => ({ kind: 'geo_on_segment', b: o.b, a: o.a, c: o.c }),
+            format: (ast) => `OnSegment(${ast.b}, ${ast.a}, ${ast.c})`,
+            clone: (ast) => ({ ...ast }),
+            equals: (x, y) => x.b === y.b && x.a === y.a && x.c === y.c,
+            exprToPattern: (ast) => ({ kind: 'geo_on_segment', b: ast.b, a: ast.a, c: ast.c })
+        });
+
+        Model.registerAstHandler('geo_neq', {
+            precedence: 5,
+            parseObject: (o) => ({ kind: 'geo_neq', left: o.left, right: o.right }),
+            format: (ast, prec = 0) => prec > 5 ? `(${ast.left} ≠ ${ast.right})` : `${ast.left} ≠ ${ast.right}`,
+            clone: (ast) => ({ ...ast }),
+            equals: (x, y) => x.left === y.left && x.right === y.right,
+            exprToPattern: (ast) => ({ kind: 'geo_neq', left: ast.left, right: ast.right })
+        });
+
+        Model.registerAstHandler('geo_point_eq', {
+            precedence: 5,
+            parseObject: (o) => ({ kind: 'geo_point_eq', left: o.left, right: o.right }),
+            format: (ast, prec = 0) => prec > 5 ? `(${ast.left} = ${ast.right})` : `${ast.left} = ${ast.right}`,
+            clone: (ast) => ({ ...ast }),
+            equals: (x, y) => x.left === y.left && x.right === y.right,
+            exprToPattern: (ast) => ({ kind: 'geo_point_eq', left: ast.left, right: ast.right })
+        });
+
+        Model.registerAstHandler('geo_len_eq', {
+            precedence: 5,
+            parseObject: (o) => ({
+                kind: 'geo_len_eq',
+                left: this.parseLenTerm(o.left),
+                right: this.parseLenTerm(o.right)
+            }),
+            format: (ast, prec = 0) => {
+                const txt = `${this.formatLenTerm(ast.left)} = ${this.formatLenTerm(ast.right)}`;
+                return prec > 5 ? `(${txt})` : txt;
+            },
+            clone: (ast) => ({
+                kind: 'geo_len_eq',
+                left: this.lenTermToPattern(ast.left),
+                right: this.lenTermToPattern(ast.right)
+            }),
+            equals: (x, y) => this.lenTermEquals(x.left, y.left) && this.lenTermEquals(x.right, y.right),
+            exprToPattern: (ast) => ({
+                kind: 'geo_len_eq',
+                left: this.lenTermToPattern(ast.left),
+                right: this.lenTermToPattern(ast.right)
+            })
+        });
+
+        // Chain custom pattern hooks without clobbering Model1_5
+        const prevIsCustom = Model.isCustomPatternKind?.bind(Model);
+        Model.isCustomPatternKind = (kind) =>
+            this.GEO_KINDS.has(kind) || Boolean(prevIsCustom && prevIsCustom(kind));
+
+        const prevGetVars = Model.getCustomPatternVars?.bind(Model);
+        Model.getCustomPatternVars = (pat) => {
+            if (!pat || typeof pat !== 'object') return [];
+            if (pat.kind === 'geo_between' || pat.kind === 'geo_collinear' || pat.kind === 'geo_on_segment') {
+                return [...new Set([pat.a, pat.b, pat.c])];
+            }
+            if (pat.kind === 'geo_neq' || pat.kind === 'geo_point_eq') {
+                return [...new Set([pat.left, pat.right])];
+            }
+            if (pat.kind === 'geo_len_eq') {
+                const vars = new Set();
+                this.getLenTermPatternVars(pat.left, vars);
+                this.getLenTermPatternVars(pat.right, vars);
+                return [...vars];
+            }
+            return prevGetVars ? prevGetVars(pat) : [];
+        };
+
+        const prevClone = Model.cloneCustomPattern?.bind(Model);
+        Model.cloneCustomPattern = (pat) => {
+            if (pat.kind === 'geo_len_eq') {
+                return { kind: 'geo_len_eq', left: this.lenTermToPattern(pat.left), right: this.lenTermToPattern(pat.right) };
+            }
+            if (this.GEO_KINDS.has(pat.kind)) return { ...pat };
+            return prevClone ? prevClone(pat) : { ...pat };
+        };
+
+        const prevToExpr = Model.customPatternToExpr?.bind(Model);
+        Model.customPatternToExpr = (pat, bindings = Model.state.potionBindings) => {
+            const b = bindings || {};
+            if (pat.kind === 'geo_between' || pat.kind === 'geo_collinear' || pat.kind === 'geo_on_segment') {
+                return { kind: pat.kind, a: b[pat.a] || pat.a, b: b[pat.b] || pat.b, c: b[pat.c] || pat.c };
+            }
+            if (pat.kind === 'geo_neq' || pat.kind === 'geo_point_eq') {
+                return { kind: pat.kind, left: b[pat.left] || pat.left, right: b[pat.right] || pat.right };
+            }
+            if (pat.kind === 'geo_len_eq') {
+                return {
+                    kind: 'geo_len_eq',
+                    left: this.instantiateLenTerm(pat.left, b),
+                    right: this.instantiateLenTerm(pat.right, b)
+                };
+            }
+            return prevToExpr ? prevToExpr(pat, bindings) : Model.patternToExpr(pat, bindings);
+        };
+
+        const prevMatch = Model.matchCustomPattern?.bind(Model);
+        Model.matchCustomPattern = (pat, ast, bindings = {}) => {
+            if (!pat || !ast) return null;
+            if (this.GEO_KINDS.has(pat.kind)) {
+                if (pat.kind !== ast.kind) return null;
+                if (pat.kind === 'geo_between' || pat.kind === 'geo_collinear' || pat.kind === 'geo_on_segment') {
+                    return (
+                        this.bindPointVar(pat.a, ast.a, bindings) &&
+                        this.bindPointVar(pat.b, ast.b, bindings) &&
+                        this.bindPointVar(pat.c, ast.c, bindings)
+                    ) ? bindings : null;
+                }
+                if (pat.kind === 'geo_neq' || pat.kind === 'geo_point_eq') {
+                    return (
+                        this.bindPointVar(pat.left, ast.left, bindings) &&
+                        this.bindPointVar(pat.right, ast.right, bindings)
+                    ) ? bindings : null;
+                }
+                if (pat.kind === 'geo_len_eq') {
+                    return (
+                        this.matchLenTerm(pat.left, ast.left, bindings) &&
+                        this.matchLenTerm(pat.right, ast.right, bindings)
+                    ) ? bindings : null;
+                }
+            }
+            return prevMatch ? prevMatch(pat, ast, bindings) : null;
+        };
+
+        // Chain hasUnboundConclusionVars so 0-premise axioms (e.g. |?A?A| = 0) wait for point binding
+        if (typeof Model.hasUnboundConclusionVars === 'function' && !Model._geoUnboundWrapped) {
+            Model._geoUnboundWrapped = true;
+            const prevHasUnbound = Model.hasUnboundConclusionVars.bind(Model);
+            const hasUnboundGeo = (pat, bindings) => {
+                if (!pat || typeof pat !== 'object') return prevHasUnbound(pat);
+                if (this.GEO_KINDS.has(pat.kind)) {
+                    const vars = Model.getCustomPatternVars(pat);
+                    return vars.some(v => !bindings[v]);
+                }
+                if (pat.kind === 'negation') return hasUnboundGeo(pat.operand, bindings);
+                if (pat.l || pat.r) return hasUnboundGeo(pat.l, bindings) || hasUnboundGeo(pat.r, bindings);
+                return prevHasUnbound(pat);
+            };
+            Model.hasUnboundConclusionVars = (pat) => hasUnboundGeo(pat, Model.state.potionBindings || {});
+        }
+
+        // Reflexive A = A craft checker
+        Model.registerCraftChecker((expr) => this.isActive() && this.isReflexivePointEq(expr));
+
+        // Unfold OnSegment(B, A, C) ≡ Between(A, B, C) ∨ (B = A ∨ B = C) via Clarify
+        if (typeof Model.clarifyExpr === 'function' && !Model._geoClarifyWrapped) {
+            Model._geoClarifyWrapped = true;
+            const origClarify = Model.clarifyExpr.bind(Model);
+            Model.clarifyExpr = (expr) => {
+                if (this.isActive()) {
+                    const ast = Model.parseExpr(expr);
+                    if (ast?.kind === 'geo_on_segment') {
+                        return `Between(${ast.a}, ${ast.b}, ${ast.c}) ∨ (${ast.b} = ${ast.a} ∨ ${ast.b} = ${ast.c})`;
+                    }
+                }
+                return origClarify(expr);
+            };
+        }
+
+        // Lexicon provider for Point locals
+        Model.registerLexiconProvider((lex, levelId) => {
+            if (!this.isActive()) return lex;
+            const level = Model.getLevel(levelId);
+            const locals = [...(lex.locals || [])];
+            (level?.locals || []).forEach(entry => {
+                const obj = typeof entry === 'string' ? { expr: entry, type: 'Point' } : { type: 'Point', ...entry };
+                if (!locals.some(e => (typeof e === 'string' ? e : e.expr) === obj.expr)) {
+                    locals.push(obj);
+                }
+            });
+            return { ...lex, locals };
+        });
+    }
+};

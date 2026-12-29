@@ -61,6 +61,10 @@ Object.assign(View, {
 
     formatSchemaPattern(pat) {
         if (!pat) return '';
+        if (typeof pat === 'object') {
+            const customFmt = this.astRenderers[pat.kind]?.formatPattern;
+            if (customFmt) return customFmt(pat);
+        }
         if (typeof pat === 'string') return Model.isPatternConst(pat) ? pat : `?${pat}`;
         if (pat.kind === 'const') return pat.val;
         if (pat.kind === 'atom') return Model.isPatternConst(pat.v) ? pat.v : `?${pat.v}`;
@@ -108,6 +112,10 @@ Object.assign(View, {
 
     renderBrewPattern(pat, isConclusion = false, nested = false) {
         if (!pat) return '';
+        if (typeof pat === 'object') {
+            const customBrew = this.astRenderers[pat.kind]?.brewPattern;
+            if (customBrew) return customBrew(pat, isConclusion, nested);
+        }
 
         const formatTruthBadge = (val, extraClass = '', extraAttrs = '') => {
             const truthCls = typeof View.getTruthConstClass === 'function'
@@ -182,7 +190,7 @@ Object.assign(View, {
         if (!slots) return;
 
         const currentDungeon = Model.state.currentDungeon || 1;
-        const activeFolder = Model.state.activePotionFolder || currentDungeon;
+        const rawActive = Model.state.activePotionFolder ?? currentDungeon;
 
         const grouped = {};
         for (const potionId of Model.state.unlockedPotions) {
@@ -193,40 +201,67 @@ Object.assign(View, {
         }
 
         const folderIds = Object.keys(grouped).map(Number).sort((a, b) => b - a);
+        const allTabs = Array.from(new Set([currentDungeon, ...folderIds])).sort((a, b) => b - a);
+        const hasMultipleFolders = allTabs.length > 1 || currentDungeon > 1;
         slots.innerHTML = '';
 
-        if (folderIds.length > 1 || currentDungeon > 1) {
-            const allTabs = Array.from(new Set([currentDungeon, ...folderIds])).sort((a, b) => b - a);
-            const bar = document.createElement('div');
-            bar.className = 'potion-folder-tabs';
-            bar.innerHTML = allTabs.map(dId => {
-                const label = DATA.DUNGEONS[dId]?.shortTitle || `Ch. ${dId}`;
-                const isOpen = dId === activeFolder;
-                const count = (grouped[dId] || []).length;
-                return `
-                    <button type="button"
-                            class="potion-folder-tab${isOpen ? ' active' : ''}"
-                            onclick="View.openPotionFolder(${dId})">
-                        ${isOpen ? '📂' : '📁'} ${label} <span class="folder-count">(${count})</span>
-                    </button>
-                `;
-            }).join('');
-            slots.appendChild(bar);
+        if (hasMultipleFolders && rawActive === 'root') {
+            slots.innerHTML = this.renderFolderDirectoryHTML({
+                kind: 'potion',
+                currentDungeon,
+                allTabs,
+                isUnread: () => false,
+                onSelectFn: 'View.openPotionFolder'
+            });
+            return;
+        }
+
+        const activeFolder = Number(rawActive === 'root' ? currentDungeon : rawActive);
+
+        if (hasMultipleFolders) {
+            slots.insertAdjacentHTML('beforeend', this.renderFolderBreadcrumbHTML({
+                kind: 'potion',
+                activeFolder,
+                allTabs,
+                isUnread: () => false,
+                onBackFn: "View.openPotionFolder('root')"
+            }));
         }
 
         const inertList = Model.getLevel()?.inertPotions || [];
-        (grouped[activeFolder] || []).forEach(potionId => {
-            const isActive = Model.state.activePotions.has(potionId) && !inertList.includes(potionId);
-            this.appendSinglePotionCard(slots, potionId, isActive);
-        });
+        const folderPotions = grouped[activeFolder] || [];
+        const axioms = folderPotions.filter(id => DATA.POTIONS[id]?.isAxiom);
+        const theorems = folderPotions.filter(id => !DATA.POTIONS[id]?.isAxiom);
+
+        const renderSection = (ids, headerText) => {
+            if (!ids.length) return;
+            const hdr = document.createElement('div');
+            hdr.className = 'potion-section-header';
+            hdr.textContent = headerText;
+            slots.appendChild(hdr);
+            [...ids].reverse().forEach(potionId => {
+                const isActive = Model.state.activePotions.has(potionId) && !inertList.includes(potionId);
+                this.appendSinglePotionCard(slots, potionId, isActive, { append: true });
+            });
+        };
+
+        if (axioms.length > 0) {
+            renderSection(axioms, 'Axioms');
+            renderSection(theorems, 'Theorems');
+        } else {
+            folderPotions.forEach(potionId => {
+                const isActive = Model.state.activePotions.has(potionId) && !inertList.includes(potionId);
+                this.appendSinglePotionCard(slots, potionId, isActive);
+            });
+        }
     },
 
-    openPotionFolder(dungeonId) {
+    openPotionFolder(dungeonId = 'root') {
         Model.state.activePotionFolder = dungeonId;
         this.renderGrimoireFolders();
     },
 
-    appendSinglePotionCard(slots, potionId, active) {
+    appendSinglePotionCard(slots, potionId, active, opts={}) {
         const def = DATA.POTIONS[potionId];
         if (!def) return;
         const potionEl = document.createElement('div');
@@ -257,6 +292,17 @@ Object.assign(View, {
             folderBar.insertAdjacentElement('afterend', potionEl);
         } else {
             slots.prepend(potionEl);
+        }
+
+        if (opts.append) {
+            slots.appendChild(potionEl);
+        } else {
+            const folderBar = slots.querySelector('.potion-folder-tabs');
+            if (folderBar) {
+                folderBar.insertAdjacentElement('afterend', potionEl);
+            } else {
+                slots.prepend(potionEl);
+            }
         }
         this.applyAdaptivePotionWrapping(potionEl);
     },

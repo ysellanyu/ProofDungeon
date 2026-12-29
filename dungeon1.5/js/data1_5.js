@@ -133,7 +133,7 @@
                 DATA.CODEX[cat] = DATA.CODEX[cat] || [];
                 entries.forEach(entry => {
                     if (!DATA.CODEX[cat].some(e => e.id === entry.id)) {
-                        DATA.CODEX[cat].push(entry);
+                        DATA.CODEX[cat].push({ dungeon: 1.5, ...entry });
                     }
                 });
             });

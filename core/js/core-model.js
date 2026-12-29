@@ -39,7 +39,8 @@ const Model = {
         branchItems: { 0: [], 1: [] },
         definitions: {},
         nextItemSeq: 1,
-        substituteState: null
+        substituteState: null,
+        grimoireSubstituteUnlocked: true
     },
 
     /**
@@ -1622,21 +1623,171 @@ const Model = {
         return null;
     },
     
+    isGrimoireSubstituteEnabled() {
+        return Boolean(this.state.grimoireSubstituteUnlocked);
+    },
+
+    collectPatternVars(pat, out = new Set()) {
+        if (!pat) return out;
+        if (typeof pat === 'string') {
+            if (!this.isPatternConst(pat)) out.add(pat);
+            return out;
+        }
+        if (pat.kind === 'const') return out;
+        if (pat.kind === 'atom') {
+            if (!pat.literal && pat.v && !this.isPatternConst(pat.v)) {
+                out.add(pat.v);
+            }
+            return out;
+        }
+        if (pat.kind === 'negation') {
+            return this.collectPatternVars(pat.operand, out);
+        }
+        if (typeof this.collectCustomPatternVars === 'function' && this.isCustomPatternKind?.(pat.kind)) {
+            return this.collectCustomPatternVars(pat, out);
+        }
+        if (pat.l) this.collectPatternVars(pat.l, out);
+        if (pat.r) this.collectPatternVars(pat.r, out);
+        return out;
+    },
+
+    instantiatePatternToAst(pat, bindings = {}) {
+        if (!pat) return null;
+        if (typeof pat === 'string') {
+            if (this.isPatternConst(pat)) return { kind: 'const', val: pat };
+            return bindings[pat] ? this.cloneAst(bindings[pat]) : { kind: 'atom', name: pat };
+        }
+        if (pat.kind === 'const') {
+            return { kind: 'const', val: pat.val };
+        }
+        if (pat.kind === 'atom') {
+            if (pat.literal) return { kind: 'atom', name: pat.v };
+            if (this.isPatternConst(pat.v)) return { kind: 'const', val: pat.v };
+            return bindings[pat.v] ? this.cloneAst(bindings[pat.v]) : { kind: 'atom', name: pat.v };
+        }
+        if (pat.kind === 'negation') {
+            return {
+                kind: 'negation',
+                operand: this.instantiatePatternToAst(pat.operand, bindings)
+            };
+        }
+        if (typeof this.customPatternToExpr === 'function' && this.isCustomPatternKind?.(pat.kind)) {
+            return this.cloneAst(this.customPatternToExpr(pat, bindings));
+        }
+        return {
+            kind: pat.kind,
+            left: this.instantiatePatternToAst(pat.l, bindings),
+            right: this.instantiatePatternToAst(pat.r, bindings)
+        };
+    },
+
+    getIdentityPotionRule(potionId) {
+        const def = DATA.POTIONS?.[potionId];
+        if (!def) return null;
+        if ((def.premises || []).length > 0) return null;
+        const conc = def.conclusion;
+        if (!conc || conc.kind !== 'biimplication') return null;
+
+        const lhsVars = this.collectPatternVars(conc.l);
+        const rhsVars = this.collectPatternVars(conc.r);
+        const canForward = [...rhsVars].every(v => lhsVars.has(v));
+        const canBackward = [...lhsVars].every(v => rhsVars.has(v));
+        if (!canForward && !canBackward) return null;
+
+        return {
+            potionId,
+            lhs: conc.l,
+            rhs: conc.r,
+            domain: 'prop',
+            isPattern: true,
+            canForward,
+            canBackward
+        };
+    },
+
+    getCurrentSubstituteBoardExprs() {
+        const exprs = [];
+        const topFrame = this.state.proofStack?.[this.state.proofStack.length - 1];
+        if (topFrame && topFrame.kind === 'disjunction-elim') {
+            [0, 1].forEach(bIdx => {
+                (this.getActiveItems(bIdx) || []).forEach(item => {
+                    if (item?.expr) exprs.push(item.expr);
+                });
+            });
+        } else {
+            (this.getActiveItems() || []).forEach(item => {
+                if (item?.expr) exprs.push(item.expr);
+            });
+        }
+
+        if (topFrame && (topFrame.kind === 'conjunction' || topFrame.kind === 'disjunction') && Array.isArray(topFrame.goals)) {
+            topFrame.goals.forEach(g => {
+                if (g && !topFrame.solvedGoals?.has(g)) exprs.push(g);
+            });
+        } else if (topFrame?.goalAst) {
+            exprs.push(topFrame.goalAst);
+        } else if (this.state.currentGoalAst) {
+            exprs.push(this.state.currentGoalAst);
+        } else if (this.state.currentGoal) {
+            exprs.push(this.state.currentGoal);
+        }
+        return exprs;
+    },
+
+    getMatchingIdentityPotions() {
+        if (!this.isGrimoireSubstituteEnabled()) return [];
+        const inertPotions = this.getLevel()?.inertPotions || [];
+        const boardExprs = this.getCurrentSubstituteBoardExprs();
+        const matches = [];
+
+        this.state.activePotions.forEach(potionId => {
+            if (inertPotions.includes(potionId)) return;
+            const rule = this.getIdentityPotionRule(potionId);
+            if (!rule) return;
+
+            const fwdDir = { from: rule.lhs, to: rule.rhs, domain: 'prop', isPattern: true };
+            const bwdDir = { from: rule.rhs, to: rule.lhs, domain: 'prop', isPattern: true };
+            const hasForwardMatch = rule.canForward && boardExprs.some(e => this.collectRewriteOccurrences(e, fwdDir).length > 0);
+            const hasBackwardMatch = rule.canBackward && boardExprs.some(e => this.collectRewriteOccurrences(e, bwdDir).length > 0);
+
+            if (hasForwardMatch || hasBackwardMatch) {
+                matches.push({
+                    potionId,
+                    rule,
+                    hasForwardMatch,
+                    hasBackwardMatch,
+                    defaultReversed: !hasForwardMatch && hasBackwardMatch
+                });
+            }
+        });
+        return matches;
+    },
+
     getActiveSubstituteDirection(subState = this.state.substituteState) {
         if (!subState) return null;
         return {
             from: subState.reversed ? subState.rhs : subState.lhs,
             to: subState.reversed ? subState.lhs : subState.rhs,
-            domain: subState.domain
+            domain: subState.domain,
+            isPattern: Boolean(subState.isPattern)
         };
     },
-    
-    matchesRewriteTarget(node, dir) {
-        if (!node || !dir) return false;
-        if (dir.domain === 'prop') {
-            return this.exprEquals(node, dir.from);
+
+    matchRewriteAtNode(node, dir) {
+        if (!node || !dir || dir.domain !== 'prop') return null;
+        if (dir.isPattern) {
+            const bindings = this.matchPatternToExpr(dir.from, node, {});
+            if (!bindings) return null;
+            return this.instantiatePatternToAst(dir.to, bindings);
         }
-        return false;
+        if (this.exprEquals(node, dir.from)) {
+            return this.cloneAst(dir.to);
+        }
+        return null;
+    },
+
+    matchesRewriteTarget(node, dir) {
+        return Boolean(this.matchRewriteAtNode(node, dir));
     },
     
     // Pre-order traversal collecting outermost matches as { index, node }
@@ -1670,12 +1821,15 @@ const Model = {
         const ast = this.cloneAst(this.parseExpr(exprInput));
         if (!ast || !dir) return ast;
     
-        if (dir.domain === 'prop' && this.matchesRewriteTarget(ast, dir)) {
-            const idx = counter.next++;
-            if (!selectedIndices || selectedIndices.has(idx)) {
-                return this.cloneAst(dir.to);
+        if (dir.domain === 'prop') {
+            const replacement = this.matchRewriteAtNode(ast, dir);
+            if (replacement) {
+                const idx = counter.next++;
+                if (!selectedIndices || selectedIndices.has(idx)) {
+                    return replacement;
+                }
+                return ast;
             }
-            return ast;
         }
     
         if (ast.kind === 'negation') {
@@ -1702,6 +1856,60 @@ const Model = {
         return ast;
     },
     
+    getAstNodeAtPath(exprInput, path = '') {
+        const ast = this.parseExpr(exprInput);
+        if (!ast || !path) return ast;
+        let cur = ast;
+        for (const seg of String(path).split('.').filter(Boolean)) {
+            if (!cur || typeof cur !== 'object') return null;
+            if (seg === 'left' || seg === 'right' || seg === 'operand') {
+                cur = cur[seg];
+            } else {
+                return null;
+            }
+        }
+        return cur || null;
+    },
+
+    rewriteAstAtPath(exprInput, path, dir) {
+        const ast = this.cloneAst(this.parseExpr(exprInput));
+        if (!ast || !dir) return ast;
+        const segments = String(path || '').split('.').filter(Boolean);
+        const rewriteTargetNode = (node) => {
+            if (dir.isPattern) {
+                const direct = this.matchRewriteAtNode(node, dir);
+                if (direct) return direct;
+            }
+            return this.rewriteAstOccurrences(node, dir, null);
+        };
+        if (segments.length === 0) {
+            return rewriteTargetNode(ast);
+        }
+        const walk = (node, idx) => {
+            if (!node) return node;
+            if (idx >= segments.length) {
+                return rewriteTargetNode(node);
+            }
+            const seg = segments[idx];
+            if (seg === 'operand' && node.kind === 'negation') {
+                return { ...node, operand: walk(node.operand, idx + 1) };
+            }
+            if ((seg === 'left' || seg === 'right') && (
+                node.kind === 'implication' ||
+                node.kind === 'conjunction' ||
+                node.kind === 'disjunction' ||
+                node.kind === 'biimplication'
+            )) {
+                return { ...node, [seg]: walk(node[seg], idx + 1) };
+            }
+            if (typeof this.rewriteCustomAstAtPath === 'function') {
+                return this.rewriteCustomAstAtPath(node, segments.slice(idx), dir);
+            }
+            return node;
+        };
+        return walk(ast, 0);
+    },
+
     replaceWorkspaceItemExpr(itemId, newExprInput) {
         const item = this.findItemById(itemId);
         if (!item) return null;

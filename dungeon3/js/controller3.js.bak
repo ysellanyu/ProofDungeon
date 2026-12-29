@@ -1,0 +1,610 @@
+/**
+ * Dungeon 3: Euclidean Geometry — Controller Extensions
+ */
+const Controller3 = {
+    draggedPoint: null,
+    INHERITED_SPELLS: ['incept', 'focus', 'contradiction', 'clarify', 'split', 'record'],
+    AXIOM_IDS: ['seg_add', 'len_zero'],
+
+    init() {
+        if (this._initialized) return;
+        this._initialized = true;
+        // Guarantee Dungeon 1.5 hooks install first so Model3 chains cleanly onto them
+        if (typeof Model1_5 !== 'undefined') Model1_5.init();
+        Model3.init();
+        View3.init();
+        this.installControllerHooks();
+    },
+
+    unlockDungeon3Axioms() {
+        this.AXIOM_IDS.forEach(potionId => {
+            if (DATA.POTIONS?.[potionId]) {
+                Model.state.unlockedPotions.add(potionId);
+                Model.state.activePotions.add(potionId);
+            }
+        });
+        Model.state.activePotionFolder = 3;
+        document.getElementById('grimoireEmpty')?.classList.add('hidden');
+        View.renderGrimoireFolders();
+    },
+
+    prepareDungeon3Level() {
+        Model.state.hasShownLevel1Intro = true;
+        Model.state.grimoireCollected = true;
+        Model.state.guideCollected = true;
+        Model.state.spellsCollected = true;
+
+        document.getElementById('grimoireSidebar')?.classList.remove('locked');
+        document.getElementById('grimoireBox')?.classList.remove('locked');
+        document.getElementById('grimoireEmpty')?.classList.add('hidden');
+        document.getElementById('spellsBar')?.classList.remove('locked');
+
+        const spells = DATA.DUNGEONS?.[3]?.spells || this.INHERITED_SPELLS;
+        spells.forEach(id => {
+            if (DATA.SPELLS?.[id]) Controller.addSpellToBar(id);
+        });
+
+        // Unlock Dungeon 3 core axioms in the Grimoire
+        const axioms = DATA.DUNGEONS?.[3]?.axioms || [];
+        axioms.forEach(potionId => {
+            if (DATA.POTIONS?.[potionId]) {
+                Model.state.unlockedPotions.add(potionId);
+                Model.state.activePotions.add(potionId);
+            }
+        });
+        Model.state.activePotionFolder = 3;
+        View.renderGrimoireFolders();
+    },
+
+    dragPointChip(ev, ptName) {
+        ev.stopPropagation();
+        this.draggedPoint = ptName;
+        Controller.draggedDesktopEl = null;
+        if (ev.dataTransfer) {
+            ev.dataTransfer.effectAllowed = 'copy';
+            ev.dataTransfer.setData('type', 'geo-point');
+            ev.dataTransfer.setData('text/plain', ptName);
+        }
+    },
+
+    endPointDrag() {
+        this.draggedPoint = null;
+        document.querySelectorAll('.geo-point-drop-hover').forEach(el => el.classList.remove('geo-point-drop-hover'));
+    },
+
+    allowPointDrop(ev) {
+        if (!this.draggedPoint && !ev.dataTransfer?.types?.includes?.('type')) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.currentTarget.classList.add('geo-point-drop-hover');
+    },
+
+    dropPointOnConclusionVar(ev, varName) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.currentTarget.classList.remove('geo-point-drop-hover');
+
+        const ptName = ev.dataTransfer?.getData('text/plain') || this.draggedPoint;
+        this.draggedPoint = null;
+        if (!ptName || !Model3.isPointName(ptName)) return;
+
+        Model.state.potionBindings[varName] = ptName;
+        View.renderPotionBindings();
+        if (typeof Controller.checkDeployedPotionReady === 'function') {
+            Controller.checkDeployedPotionReady();
+        }
+    },
+
+    dropPointOnGoal(ev) {
+        const dragType = ev.dataTransfer?.getData('type');
+        const ptName = (dragType === 'geo-point' ? ev.dataTransfer?.getData('text/plain') : null) || this.draggedPoint;
+        if (!ptName) return;
+
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.draggedPoint = null;
+
+        const goalAst = Model.parseExpr(Model.state.currentGoalAst || Model.state.currentGoal);
+        if (goalAst?.kind === 'geo_point_eq' && goalAst.left === goalAst.right && goalAst.left === ptName) {
+            const created = Controller.spawnExpression(goalAst, { derived: true });
+            if (created) View.spawnBrewBubbles(created);
+            View.updateSpellAvailability();
+            Controller.checkGoalSatisfied();
+        }
+    },
+
+    craftReflexivePointEq(branchIdx = null, overrideGoal = null) {
+        const targetGoal = overrideGoal || Model.state.currentGoal;
+        const ast = Model.parseExpr(targetGoal);
+        if (!ast || !Model3.isReflexivePointEq(ast)) return false;
+
+        Model.recordSpellUse('incept');
+        const targetDesk = branchIdx !== null ? document.getElementById(`assumptionsColumn-${branchIdx}`) : null;
+        const created = Controller.spawnExpression(ast, targetDesk ? { desktop: targetDesk, derived: true } : { derived: true });
+        if (created) View.spawnBrewBubbles(created);
+        View.updateSpellAvailability();
+        Controller.checkGoalSatisfied();
+        return true;
+    },
+
+    diveState: null,
+    _rayAnimFrame: null,
+    _pendingGoalCheck: false,
+
+    handleGeoCardClick(ev, itemId) {
+        if (Model.state.armedSpell === 'clarify') {
+            const item = Model.findItemById(itemId);
+            const clarified = item ? Model.clarifyExpr(item.expr) : null;
+            if (clarified) {
+                ev.stopPropagation();
+                Controller.disarmSpell?.();
+                View.clearHint?.();
+                const spawned = Controller.spawnExpression(clarified);
+                if (spawned) View.spawnBrewBubbles?.(spawned);
+                View.updateSpellAvailability?.();
+                Controller.checkGoalSatisfied?.();
+                View3.mountOrUpdateBlueprint();
+                return;
+            }
+        }
+        Controller.handlePropClick?.(ev);
+    },
+
+    handleDiveClick() {
+        this.openDiveMode();
+    },
+
+    stopRayAnimation() {
+        if (this._rayAnimFrame) {
+            cancelAnimationFrame(this._rayAnimFrame);
+            this._rayAnimFrame = null;
+        }
+    },
+
+    buildDiveCoords(graph, bp, W, H, prevCoords = null) {
+        const coords = new Map();
+        bp.pos.forEach((p, rep) => {
+            const old = prevCoords?.get(rep);
+            // Keep previously dragged free-point coordinates; re-layout chains cleanly
+            if (old && p.free && old.free) {
+                coords.set(rep, { ...old });
+            } else {
+                const x = 90 + ((p.x - 28) / Math.max(1, bp.W - 56)) * (W - 180);
+                const y = 70 + ((p.y - 24) / Math.max(1, bp.H - 48)) * (H - 140);
+                coords.set(rep, { x, y, free: p.free });
+            }
+        });
+
+        // Place newly added free/decoy points near the first chain so Ray-Trace decoy wiggle is clear
+        if (bp.chains.length && graph.points.length) {
+            const c0 = bp.chains[0];
+            const first = coords.get(c0[0]);
+            const last = coords.get(c0[c0.length - 1]);
+            if (first && last) {
+                let freeIdx = 0;
+                coords.forEach((p, rep) => {
+                    if (p.free && !(prevCoords?.has(rep) && prevCoords.get(rep).free)) {
+                        const t = 0.35 + (freeIdx++ * 0.25) % 0.4;
+                        p.x = first.x + (last.x - first.x) * t;
+                        p.y = first.y + (last.y - first.y) * t + 8;
+                    }
+                });
+            }
+        }
+        return coords;
+    },
+
+    refreshDiveGraph(statusMsg = null, statusKind = 'info') {
+        const ds = this.diveState;
+        if (!ds) return;
+        const graph = Model3.buildCanvasOrderGraph(Model.getActiveItems());
+        const bp = View3.computeBlueprintLayout(graph);
+        ds.graph = graph;
+        ds.chains = bp.chains;
+        ds.coords = this.buildDiveCoords(graph, bp, ds.W, ds.H, ds.coords);
+        if (statusMsg !== null) {
+            ds.statusMsg = statusMsg;
+            ds.statusKind = statusKind;
+        }
+        View3.renderDiveOverlay(ds);
+    },
+
+    instantiateFactInDive(factKey) {
+        if (!this.diveState || this.diveState.activeRay || this.diveState.pausedHit) return;
+        Model3.markFactInstantiated(factKey);
+        this.diveState.lastBeam = null;
+        this.refreshDiveGraph(`✨ Instantiated ${factKey} onto the canvas.`, 'success');
+    },
+
+    instantiatePointInDive(ptName) {
+        if (!this.diveState || this.diveState.activeRay || this.diveState.pausedHit) return;
+        Model3.markPointInstantiated(ptName);
+        this.diveState.lastBeam = null;
+        this.refreshDiveGraph(`✨ Instantiated free Point ${ptName} onto the canvas.`, 'success');
+    },
+
+    openDiveMode() {
+        this.stopRayAnimation();
+        const W = 760, H = 400;
+        const graph = Model3.buildCanvasOrderGraph(Model.getActiveItems());
+        const bp = View3.computeBlueprintLayout(graph);
+        const coords = this.buildDiveCoords(graph, bp, W, H, null);
+
+        this.diveState = {
+            W,
+            H,
+            graph,
+            chains: bp.chains,
+            coords,
+            tool: 'raytrace',
+            rayStart: null,
+            lastBeam: null,
+            activeRay: null,
+            pausedHit: null,
+            certs: [],
+            statusMsg: graph.points.length
+                ? 'Click a start point, then a target point to fire a Ray-Trace.'
+                : 'Click a fact or point in ✨ INSTANTIATE above to start drawing.',
+            statusKind: 'info'
+        };
+
+        View3.renderDiveOverlay(this.diveState);
+    },
+
+    closeDiveMode() {
+        this.stopRayAnimation();
+        this.diveState = null;
+        View3.removeDiveOverlay();
+        View3.mountOrUpdateBlueprint();
+        // Now that the player has emerged, run any deferred level-completion / potion reward check
+        if (this._pendingGoalCheck || Model.hasExpression?.(Model.state.currentGoal)) {
+            this._pendingGoalCheck = false;
+            Controller.checkGoalSatisfied?.();
+        }
+    },
+
+    setDiveTool(tool) {
+        if (!this.diveState || this.diveState.activeRay || this.diveState.pausedHit) return;
+        this.diveState.tool = tool;
+        this.diveState.rayStart = null;
+        this.diveState.statusMsg = tool === 'raytrace'
+            ? '☄️ Ray-Trace armed: click start point, then target point.'
+            : '🖐️ Drag mode: drag any point to test constraints.';
+        this.diveState.statusKind = 'info';
+        View3.renderDiveOverlay(this.diveState);
+    },
+
+    enforceDiveConstraints(movedRep) {
+        const ds = this.diveState;
+        if (!ds) return;
+        ds.chains.forEach(chain => {
+            if (chain.length < 3 || !chain.includes(movedRep)) return;
+            const p0 = ds.coords.get(chain[0]);
+            const pN = ds.coords.get(chain[chain.length - 1]);
+            if (!p0 || !pN) return;
+            for (let i = 1; i < chain.length - 1; i++) {
+                const t = i / (chain.length - 1);
+                const cur = ds.coords.get(chain[i]);
+                if (cur) {
+                    cur.x = p0.x + (pN.x - p0.x) * t;
+                    cur.y = p0.y + (pN.y - p0.y) * t;
+                }
+            }
+        });
+    },
+
+    wiggleDiveCanvas() {
+        const ds = this.diveState;
+        if (!ds || ds.activeRay || ds.pausedHit) return;
+        ds.lastBeam = null;
+
+        ds.chains.forEach((chain, ci) => {
+            const angle = (Math.random() - 0.5) * 0.55;
+            const cx = ds.W * 0.5 + (Math.random() - 0.5) * 60;
+            const cy = ds.H * (ds.chains.length === 1 ? 0.5 : (0.3 + ci * 0.35)) + (Math.random() - 0.5) * 35;
+            const halfLen = 170 + Math.random() * 90;
+            const dx = Math.cos(angle) * halfLen;
+            const dy = Math.sin(angle) * halfLen;
+            chain.forEach((rep, i) => {
+                const t = chain.length === 1 ? 0.5 : i / (chain.length - 1);
+                const cur = ds.coords.get(rep);
+                if (cur) {
+                    cur.x = Math.max(48, Math.min(ds.W - 48, cx - dx + 2 * dx * t));
+                    cur.y = Math.max(48, Math.min(ds.H - 48, cy - dy + 2 * dy * t));
+                }
+            });
+        });
+
+        ds.coords.forEach((p) => {
+            if (!p.free) return;
+            p.x = 90 + Math.random() * (ds.W - 180);
+            p.y = 70 + Math.random() * (ds.H - 140);
+        });
+
+        ds.statusMsg = '〰️ Wiggled! Certified chains held their order; free points drifted.';
+        ds.statusKind = 'info';
+        View3.renderDiveOverlay(ds);
+    },
+
+    handleDivePointClick(pointName) {
+        const ds = this.diveState;
+        if (!ds || ds.tool !== 'raytrace' || ds.activeRay || ds.pausedHit) return;
+
+        if (!ds.rayStart) {
+            ds.rayStart = pointName;
+            ds.statusMsg = `Ray origin: ${pointName}. Now click the target endpoint.`;
+            ds.statusKind = 'info';
+            View3.renderDiveOverlay(ds);
+            return;
+        }
+
+        const fromPt = ds.rayStart;
+        ds.rayStart = null;
+        if (fromPt === pointName) {
+            ds.statusMsg = 'Pick two distinct endpoints to fire a ray.';
+            ds.statusKind = 'warn';
+            View3.renderDiveOverlay(ds);
+            return;
+        }
+
+        this.fireRayTrace(fromPt, pointName);
+    },
+
+    fireRayTrace(fromPt, toPt) {
+        const ds = this.diveState;
+        if (!ds) return;
+        this.stopRayAnimation();
+
+        const p1 = ds.coords.get(ds.graph.find(fromPt));
+        const p2 = ds.coords.get(ds.graph.find(toPt));
+        if (!p1 || !p2) return;
+
+        const vx = p2.x - p1.x;
+        const vy = p2.y - p1.y;
+        const lenSq = vx * vx + vy * vy || 1;
+        const len = Math.sqrt(lenSq);
+        const nx = -vy / len;
+        const ny = vx / len;
+
+        const rawHits = ds.graph.getRayHits(fromPt, toPt);
+        const hitQueue = rawHits
+            .map(mid => {
+                const pm = ds.coords.get(ds.graph.find(mid));
+                const t = pm ? Math.max(0.05, Math.min(0.95, ((pm.x - p1.x) * vx + (pm.y - p1.y) * vy) / lenSq)) : 0.5;
+                return { mid, t };
+            })
+            .sort((a, b) => a.t - b.t);
+
+        const pendingDecoys = [];
+        ds.graph.groups.forEach((members, rep) => {
+            if (rep === ds.graph.find(fromPt) || rep === ds.graph.find(toPt)) return;
+            if (rawHits.some(h => ds.graph.find(h) === rep)) return;
+            const p = ds.coords.get(rep);
+            if (!p) return;
+            const t = ((p.x - p1.x) * vx + (p.y - p1.y) * vy) / lenSq;
+            if (t > 0.05 && t < 0.95) {
+                const projX = p1.x + t * vx, projY = p1.y + t * vy;
+                const dist = Math.hypot(p.x - projX, p.y - projY);
+                if (dist < 34) {
+                    const push = (Math.random() < 0.5 ? -1 : 1) * (58 + Math.random() * 26);
+                    pendingDecoys.push({
+                        rep,
+                        name: members[0],
+                        t,
+                        oldX: p.x,
+                        oldY: p.y,
+                        newX: Math.max(48, Math.min(ds.W - 48, p.x + nx * push)),
+                        newY: Math.max(48, Math.min(ds.H - 48, p.y + ny * push)),
+                        triggered: false
+                    });
+                }
+            }
+        });
+
+        ds.lastBeam = null;
+        ds.pausedHit = null;
+        ds.activeRay = {
+            from: fromPt,
+            to: toPt,
+            p1: { ...p1 },
+            p2: { ...p2 },
+            progress: 0,
+            durationMs: 1850,
+            hitQueue,
+            nextHitIdx: 0,
+            claimedHits: [],
+            pendingDecoys,
+            decoys: []
+        };
+        ds.statusMsg = `☄️ Tracing ray from ${fromPt} to ${toPt}...`;
+        ds.statusKind = 'info';
+
+        View3.renderDiveOverlay(ds);
+        this.runRayAnimation();
+    },
+
+    runRayAnimation() {
+        const ds = this.diveState;
+        if (!ds || !ds.activeRay) return;
+
+        let lastTs = null;
+        const step = (ts) => {
+            if (!this.diveState || !this.diveState.activeRay || this.diveState.pausedHit) {
+                this._rayAnimFrame = null;
+                return;
+            }
+            const ray = this.diveState.activeRay;
+            if (lastTs === null) lastTs = ts;
+            const dt = Math.min(50, ts - lastTs);
+            lastTs = ts;
+
+            ray.progress = Math.min(1, ray.progress + dt / ray.durationMs);
+
+            // Trigger any decoy wiggle the moment the beam reaches it
+            let decoyTriggered = false;
+            ray.pendingDecoys.forEach(d => {
+                if (!d.triggered && ray.progress >= d.t) {
+                    d.triggered = true;
+                    const cur = ds.coords.get(d.rep);
+                    if (cur) {
+                        cur.x = d.newX;
+                        cur.y = d.newY;
+                    }
+                    ray.decoys.push(d);
+                    decoyTriggered = true;
+                }
+            });
+            if (decoyTriggered) {
+                View3.renderDiveOverlay(ds);
+            }
+
+            // Pause if the beam reached the next certified intermediate point
+            const nextHit = ray.hitQueue[ray.nextHitIdx];
+            if (nextHit && ray.progress >= nextHit.t) {
+                ray.progress = nextHit.t;
+                this._rayAnimFrame = null;
+                const formula = `Between(${ray.from}, ${nextHit.mid}, ${ray.to})`;
+                ds.pausedHit = {
+                    from: ray.from,
+                    mid: nextHit.mid,
+                    to: ray.to,
+                    formula
+                };
+                ds.statusMsg = `🔴 Betweenness detected at ${nextHit.mid}! Click the alert to claim ${formula}.`;
+                ds.statusKind = 'warn';
+                View3.renderDiveOverlay(ds);
+                return;
+            }
+
+            // Update SVG beam tip smoothly without rebuilding DOM
+            const bx = ray.p1.x + (ray.p2.x - ray.p1.x) * ray.progress;
+            const by = ray.p1.y + (ray.p2.y - ray.p1.y) * ray.progress;
+            View3.updateDiveBeamDOM(bx, by);
+
+            if (ray.progress >= 1) {
+                this._rayAnimFrame = null;
+                this.finishRayTrace();
+                return;
+            }
+
+            this._rayAnimFrame = requestAnimationFrame(step);
+        };
+
+        this._rayAnimFrame = requestAnimationFrame(step);
+    },
+
+    acknowledgeBetweennessHit() {
+        const ds = this.diveState;
+        if (!ds || !ds.activeRay || !ds.pausedHit) return;
+
+        const { mid, formula } = ds.pausedHit;
+        ds.pausedHit = null;
+
+        if (!ds.certs.includes(formula)) ds.certs.push(formula);
+        Model3.markFactInstantiated(formula);
+        if (!Model.hasExpression?.(formula)) {
+            Controller.spawnExpression(formula);
+        }
+
+        ds.activeRay.claimedHits.push(mid);
+        ds.activeRay.nextHitIdx += 1;
+        ds.statusMsg = `☄️ Claimed ${formula}! Continuing ray to ${ds.activeRay.to}...`;
+        ds.statusKind = 'success';
+
+        View3.renderDiveOverlay(ds);
+        this.runRayAnimation();
+    },
+
+    finishRayTrace() {
+        const ds = this.diveState;
+        if (!ds || !ds.activeRay) return;
+        const ray = ds.activeRay;
+        ds.activeRay = null;
+        ds.lastBeam = {
+            from: ray.from,
+            to: ray.to,
+            hits: ray.claimedHits.slice(),
+            decoys: ray.decoys.slice()
+        };
+
+        if (ray.claimedHits.length) {
+            const decoyNote = ray.decoys.length ? ` (${ray.decoys.map(d => d.name).join(', ')} wiggled off—not forced!)` : '';
+            const goalNote = Model.hasExpression?.(Model.state.currentGoal) ? ' Click Emerge to complete the room!' : '';
+            ds.statusMsg = `☄️ Ray complete! Certified ${ray.claimedHits.length} fact(s).${decoyNote}${goalNote}`;
+            ds.statusKind = 'success';
+        } else if (ray.decoys.length) {
+            ds.statusMsg = `〰️ ${ray.decoys.map(d => d.name).join(', ')} wiggled off the beam—not symbolically forced between ${ray.from} and ${ray.to}!`;
+            ds.statusKind = 'warn';
+        } else {
+            ds.statusMsg = `No points are symbolically forced between ${ray.from} and ${ray.to}.`;
+            ds.statusKind = 'warn';
+        }
+
+        View3.renderDiveOverlay(ds);
+    },
+
+    installControllerHooks() {
+        if (Controller._dungeon3HooksInstalled) return;
+        Controller._dungeon3HooksInstalled = true;
+
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape' && this.diveState) {
+                this.closeDiveMode();
+            }
+        });
+
+        Controller.registerLevelLoadHook({
+            beforeLoad: () => {
+                if (Model3.isActive()) this.prepareDungeon3Level();
+            },
+            afterLoad: () => {
+                this.stopRayAnimation();
+                this._pendingGoalCheck = false;
+                this.diveState = null;
+                Model3.resetInstantiatedState();
+                View3.removeDiveOverlay();
+                if (Model3.isActive()) {
+                    const lvl = Model.getLevel?.();
+                    (lvl?.unlockSpells || []).forEach(sp => Controller.addSpellToBar?.(sp));
+                    this.unlockDungeon3Axioms?.();
+                    View3.mountOrUpdateBlueprint();
+                    View.refreshLevelNamesLegend?.();
+                    View.updateSpellAvailability?.();
+                }
+            }
+        });
+
+        if (typeof Controller.checkGoalSatisfied === 'function' && !Controller._geoGoalCheckWrapped) {
+            Controller._geoGoalCheckWrapped = true;
+            const origCheckGoal = Controller.checkGoalSatisfied.bind(Controller);
+            Controller.checkGoalSatisfied = (...args) => {
+                if (Model3.isActive() && this.diveState) {
+                    this._pendingGoalCheck = true;
+                    return false;
+                }
+                return origCheckGoal(...args);
+            };
+        }
+
+        if (typeof Controller.spawnExpression === 'function' && !Controller._geoSpawnWrapped) {
+            Controller._geoSpawnWrapped = true;
+            const origSpawn = Controller.spawnExpression.bind(Controller);
+            Controller.spawnExpression = (...args) => {
+                const el = origSpawn(...args);
+                if (Model3.isActive()) View3.mountOrUpdateBlueprint();
+                return el;
+            };
+        }
+
+        Controller.registerCraftHandler('geo_point_eq', {
+            incept: (branchIdx, overrideGoal) =>
+                Model3.isActive() && this.craftReflexivePointEq(branchIdx, overrideGoal)
+        });
+    }
+};
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => Controller3.init());
+} else {
+    Controller3.init();
+}

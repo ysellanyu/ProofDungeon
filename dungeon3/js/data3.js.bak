@@ -1,0 +1,145 @@
+/**
+ * Dungeon 3: Euclidean Geometry — Data, Axioms & Levels
+ */
+DATA.registerDungeon({
+    id: 3,
+    title: 'Dungeon 3: Euclidean Geometry',
+    shortTitle: 'Ch. 3',
+    spells: ['incept', 'focus', 'contradiction', 'clarify', 'split', 'record'],
+    axioms: ['seg_add', 'len_zero'],
+    potions: {
+        seg_add: {
+            dungeon: 3,
+            isAxiom: true,
+            codename: 'Segment Addition',
+            title: 'Axiom: Segment Addition',
+            info: 'If B lies between A and C, the lengths |AB| and |BC| sum to |AC|.',
+            premises: [
+                { kind: 'geo_between', a: 'A', b: 'B', c: 'C' }
+            ],
+            conclusion: {
+                kind: 'geo_len_eq',
+                left: {
+                    kind: 'geo_add',
+                    left: { kind: 'geo_seg', a: 'A', b: 'B' },
+                    right: { kind: 'geo_seg', a: 'B', b: 'C' }
+                },
+                right: { kind: 'geo_seg', a: 'A', b: 'C' }
+            }
+        },
+        len_zero: {
+            dungeon: 3,
+            isAxiom: true,
+            codename: 'Zero Length',
+            title: 'Axiom: Zero Segment Length',
+            info: 'The distance from any point to itself is 0. Drag a Point chip onto ?A.',
+            premises: [],
+            conclusion: {
+                kind: 'geo_len_eq',
+                left: { kind: 'geo_seg', a: 'A', b: 'A' },
+                right: { kind: 'geo_zero' }
+            }
+        }
+    },
+    levels: [
+        {
+            id: 'geo_reverse_ray',
+            title: 'Reverse Ray',
+            locals: [
+                { expr: 'A', type: 'Point' },
+                { expr: 'B', type: 'Point' },
+                { expr: 'C', type: 'Point' }
+            ],
+            assumptions: ['Between(A, B, C)'],
+            goal: 'Between(C, B, A)',
+            hint: 'Click ⤢ Dive on the Blueprint, pick ☄️ Ray-Trace, and shoot a ray from C to A.'
+        },
+        {
+            id: 'geo_chained_ray',
+            title: 'Chained Ray',
+            locals: [
+                { expr: 'A', type: 'Point' },
+                { expr: 'B', type: 'Point' },
+                { expr: 'C', type: 'Point' },
+                { expr: 'D', type: 'Point' },
+                { expr: 'E', type: 'Point' }
+            ],
+            assumptions: ['Between(A, B, C)', 'Between(B, C, D)'],
+            freePoints: ['E'],
+            goal: 'Between(A, B, D)',
+            hint: 'Dive into the Blueprint and Ray-Trace from A to D. Notice how decoy point E wiggles off the beam!'
+        },
+        {
+            id: 'geo_segment_flip',
+            title: 'Segment Flip',
+            locals: [
+                { expr: 'A', type: 'Point' },
+                { expr: 'B', type: 'Point' },
+                { expr: 'C', type: 'Point' }
+            ],
+            assumptions: ['OnSegment(B, A, C)'],
+            goal: 'OnSegment(B, C, A)',
+            unlockSpells: ['clarify', 'split'],
+            hint: 'Cast 🔍 Clarify on OnSegment(B, A, C) and on the Goal, then 🔱 Split into cases.'
+        },
+        {
+            id: 'geo_seg_add_intro',
+            title: 'Segment Addition',
+            locals: [
+                { expr: 'A', type: 'Point' },
+                { expr: 'B', type: 'Point' },
+                { expr: 'C', type: 'Point' }
+            ],
+            assumptions: ['Between(A, B, C)'],
+            goal: '|AB| + |BC| = |AC|',
+            hint: 'Open the Ch. 3 Grimoire and brew the Segment Addition axiom.'
+        },
+        {
+            id: 'geo_zero_and_add',
+            title: 'Zero & Addition',
+            locals: [
+                { expr: 'A', type: 'Point' },
+                { expr: 'B', type: 'Point' },
+                { expr: 'C', type: 'Point' }
+            ],
+            assumptions: [],
+            goal: 'Between(A, B, C) → ((|AB| + |BC| = |AC|) ∧ (|AA| = 0))',
+            hint: 'Craft →, Craft ∧, then brew Segment Addition and Zero Length (drag Point A onto ?A).'
+        }
+    ]
+});
+
+Object.assign(DATA.POTIONS, {
+    seg_add: {
+        dungeon: 3,
+        isAxiom: true,
+        codename: 'Segment Addition',
+        title: 'Axiom: Segment Addition',
+        info: 'If B lies between A and C, the lengths |AB| and |BC| sum to |AC|.',
+        premises: [
+            { kind: 'geo_between', a: 'A', b: 'B', c: 'C' }
+        ],
+        conclusion: {
+            kind: 'geo_len_eq',
+            left: {
+                kind: 'geo_add',
+                left: { kind: 'geo_seg', a: 'A', b: 'B' },
+                right: { kind: 'geo_seg', a: 'B', b: 'C' }
+            },
+            right: { kind: 'geo_seg', a: 'A', b: 'C' }
+        }
+    },
+    len_zero: {
+        dungeon: 3,
+        isAxiom: true,
+        codename: 'Zero Length',
+        title: 'Axiom: Zero Segment Length',
+        info: 'The distance from any point to itself is 0. Drag a Point chip onto ?A.',
+        premises: [],
+        conclusion: {
+            kind: 'geo_len_eq',
+            left: { kind: 'geo_seg', a: 'A', b: 'A' },
+            right: { kind: 'geo_zero' }
+        }
+    }
+});
